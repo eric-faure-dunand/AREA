@@ -72,6 +72,16 @@ Règles **obligatoires** pour toute PR :
   - PR vers `prod` : **2 reviewers**.
 - **Refus automatique :** si une PR ne contient pas de test unitaire sur la section ajoutée, elle **doit être refusée**.
 
+### Renseigner la PR sur GitHub
+
+Lors de la création de la PR, les champs de la barre latérale doivent être remplis :
+
+| Champ | Valeur à renseigner |
+| ----- | ------------------- |
+| **Assignees** | Celui qui développe la feature ouvre la PR et s'en occupe : cliquer sur **assign yourself** (« assign urself »). |
+| **Projects** | Choisir **`ActionREAction`**, le GitHub Project dédié au projet. |
+| **Milestone** | Choisir la milestone dédiée : celle de l'issue en cours. |
+
 ## Checklist avant d'ouvrir une PR
 
 - [ ] La branche est partie de `dev` et est à jour avec celle-ci.
@@ -81,3 +91,6 @@ Règles **obligatoires** pour toute PR :
 - [ ] Des tests fonctionnels sont ajoutés pour l'issue.
 - [ ] Tous les tests passent.
 - [ ] La PR cible la bonne branche (`dev` ou `prod`) et le bon nombre de reviewers est assigné.
+- [ ] Je me suis assigné la PR (**Assignees** → *assign yourself*).
+- [ ] Le projet **`ActionREAction`** est sélectionné dans **Projects**.
+- [ ] La **milestone** de l'issue en cours est sélectionnée.

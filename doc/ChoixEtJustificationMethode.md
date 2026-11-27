@@ -1,9 +1,5 @@
 # Choix et justification de la méthode de gestion de projet
 
-## Objectif
-
-Une méthode choisie et justifiée (attente du sujet : « Your selections (stack, methods, tools, features) are professionally justified »).
-
 ## Contexte réel de l'équipe
 
 - 5 membres.
@@ -37,7 +33,7 @@ Une méthode choisie et justifiée (attente du sujet : « Your selections (stack
 | --- | --- | --- | --- |
 | Durée des sprints | 1 semaine (Sprint 0 inclus) | Feedback rapide, 4 sprints avant le MVP | Cérémonies proportionnellement plus lourdes |
 | Outil | GitHub Projects | Intégré au dépôt (issues, PR, CI), gratuit | Burndown et métriques limités |
-| Rôles | Fixes : Scrum Master = *\[nom\]*, Product Owner = *\[nom\]* | Continuité et expertise sur la méthode | Ces deux membres codent un peu moins |
+| Rôles | Fixes : Scrum Master = *Soha*, Product Owner = *Eric* | Continuité et expertise sur la méthode | Ces deux membres codent un peu moins |
 
 ### Atténuation des inconvénients
 

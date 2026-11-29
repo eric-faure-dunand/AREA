@@ -4,7 +4,7 @@
 
 Une liste de technologies candidates et une grille de critères (sécurité incluse), prêtes pour le PoC.
 
-Ce document **ne tranche pas** : il fixe les candidats, les critères, les poids et les expériences. Aucune note n'est renseignée avant d'avoir une preuve (section 8). La méthode est la même que pour la persistance (`PERSISTENCE_CANDIDATES.md`) pour que les trois documents de sélection soient comparables : critères **éliminatoires** puis **pondérés**, la sécurité figurant dans les deux, double notation.
+Ce document **ne tranche pas** : il fixe les candidats, les critères, les poids et les expériences. Aucune note n'est renseignée avant d'avoir une preuve (section 8). La méthode est la même que pour la persistance ([PERSISTENCE_CANDIDATES.md](PERSISTENCE_CANDIDATES.md)) pour que les trois documents de sélection soient comparables : critères **éliminatoires** puis **pondérés**, la sécurité figurant dans les deux, double notation.
 
 ## 2. Exigences issues du sujet
 

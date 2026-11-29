@@ -1,6 +1,6 @@
 # Plan des tâches : client mobile
 
-Issue #39. Ce document liste les tâches nécessaires pour construire le client mobile, du Sprint 1 au rendu final.
+Ce document liste les tâches nécessaires pour construire le client mobile, du Sprint 1 au rendu final.
 
 ## 1. Périmètre
 

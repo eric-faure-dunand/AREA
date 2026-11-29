@@ -1,7 +1,5 @@
 # Proposition d'architecture : client mobile (Hilal)
 
-> **Statut : proposition.** Les choix de ce document doivent être confirmés par un POC pendant les Sprints 1 et 2, puis consignés dans un ADR (voir [PropositionArchi_Soha.md](PropositionArchi_Soha.md#2-décisions-darchitecture-dans-le-processus-scrum)).
-
 ## Question architecturale (membre 2)
 
 > **Comment le client mobile connecte l'utilisateur via OIDC et relie ses services via OAuth2, alors que l'adresse du serveur est choisie par l'utilisateur, et comment il conserve la session de façon sécurisée ?**

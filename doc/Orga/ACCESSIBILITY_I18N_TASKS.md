@@ -1,6 +1,6 @@
 # Plan des tâches : accessibilité et langues
 
-Issue #41. Ce document liste les tâches pour que **les deux clients** (web et mobile) atteignent le niveau **WCAG AA** et soient utilisables en **2 langues** sur tout le parcours principal.
+Ce document liste les tâches pour que **les deux clients** (web et mobile) atteignent le niveau **WCAG AA** et soient utilisables en **2 langues** sur tout le parcours principal.
 
 ## 1. Périmètre
 

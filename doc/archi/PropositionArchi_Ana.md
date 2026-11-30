@@ -1,10 +1,5 @@
 # Question architecturale — Reprises et idempotence (Ana)
 
-- **Statut :** à étudier
-- **Milestone :** Plan
-- **Issue :** #28
-- **Feature concernée :** ENG-RETRY
-
 ## 1. Question architecturale
 
 Comment concevoir un moteur de workflows capable de reprendre une REAction après un échec, sans produire plusieurs fois le même effet de bord, notamment après un redémarrage du serveur ?

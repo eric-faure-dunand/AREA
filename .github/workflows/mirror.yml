@@ -1,0 +1,27 @@
+name: Mirror to main repo
+
+on:
+  pull_request:
+    branches: [prod]
+    types: [closed]
+
+jobs:
+  mirror:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: prod
+          fetch-depth: 0
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+      - name: Mirror to main repo
+        run: |
+          git push --force git@github.com:EpitechPGE3-2026/G-YEP-500-NCE-5-1-area-1.git HEAD:refs/heads/main

@@ -1,18 +1,12 @@
 # Plan des tâches : rédaction du README.md
 
-## 1. Contenu cible du README
+## Sommaire
 
 | Rubrique | Contenu | Tâche(s) |
 |---|---|---|
-| 1. Présentation | Ce que fait le produit, à qui il sert, composants (serveur, web, mobile) | RM-2 |
-| 2. Prérequis | Outils et versions (Docker, Docker Compose), ports utilisés, plateformes | RM-2 |
-| 3. **Installation** | Clone, configuration (fichier d'exemple des variables d'environnement), commandes de construction et de lancement | RM-3 |
-| 4. **Endpoints et artefacts obtenus** | Serveur (URL, description OpenAPI, interface navigable, catalogue des services), client web (URL), application Android (emplacement de l'APK, installation, adresse du serveur) | RM-4, RM-5, RM-6 |
-| 5. **Fonctionnement** | Architecture (conteneurs, flux), workflows, hooks, exécution sans client ouvert | RM-7 |
-| 6. **API publique** | Lien vers la description OpenAPI, authentification, format des erreurs, exemples | RM-8 |
-| 7. Services, Actions et REActions | Catalogue disponible et configuration OAuth 2.0 de chaque service | RM-9 |
-| 8. Features additionnelles | Renvois vers [doc/FEATURECATALOGUE.md](doc/FEATURECATALOGUE.md) (clé de chiffrement, sauvegarde, configuration du nœud IA, politique de reprise) | RM-10 |
-| 9. Contribuer et documentation | Lien vers [HOWTOCONTRIBUTE.md](doc/HOWTOCONTRIBUTE.md) et [doc/](doc/) | RM-1 |
+| 1. Tâches | Les tâches de rédaction du README (installation, endpoints et artefacts, fonctionnement, API publique, services, features) avec points, responsable, sprint et dépendances ; charge par membre ; répartition par sprint | RM-1 à RM-13 |
+| 2. Principes de rédaction | Règles à respecter en écrivant : commandes testées, aucun secret réel, cohérence avec le code, sources uniques, preuve de reproductibilité (test « clone neuf ») | RM-11, RM-12, RM-13 |
+| 3. Dépendances et risques | Ce dont dépend la rédaction (Docker Compose, APK, sélection des services) et les risques (S3 chargé, divergence entre README et code, langue du README), avec leurs atténuations | RM-3 à RM-9, RM-13 |
 
 ### Exemple de tableau des artefacts (à compléter avec les valeurs réelles)
 
@@ -26,7 +20,7 @@
 
 Les chemins, ports et commandes exacts dépendent de la stack retenue : ils ne sont **écrits qu'une fois vérifiés** sur la stack réelle.
 
-## 2. Tâches
+## 1. Tâches
 
 Estimations en story points (Fibonacci). Sprints : S1 à S3 = semaines 2 à 4 (MVP à la fin de S3) ; F = phase Final. Une dépendance « base » désigne une tâche de la base commune.
 
@@ -69,7 +63,7 @@ Avec les features ([FEATURE_TASKS.md](doc/FEATURE_TASK.md)), la charge cumulée 
 | S3 (MVP) | 12 | RM-3 à RM-8, RM-11 |
 | F | 7 | RM-9, RM-10, RM-12, RM-13 |
 
-## 3. Principes de rédaction
+## 2. Principes de rédaction
 
 - **Chaque commande est testée** avant d'être écrite : aucune commande copiée de mémoire ou d'un autre projet.
 - **Aucun secret réel** dans le README : les variables sont décrites avec une valeur factice.
@@ -77,7 +71,7 @@ Avec les features ([FEATURE_TASKS.md](doc/FEATURE_TASK.md)), la charge cumulée 
 - **Sources uniques** : le README renvoie à l'OpenAPI et au catalogue des services plutôt que de les recopier, pour éviter qu'ils divergent.
 - **Preuve de reproductibilité** : le test « clone neuf » (RM-11, RM-12) est la preuve que la documentation permet de construire et de lancer le produit.
 
-## 4. Dépendances et risques
+## 3. Dépendances et risques
 
 | Dépendance ou risque | Détail et atténuation |
 |---|---|

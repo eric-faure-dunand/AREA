@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
         with:
+          ref: prod
           fetch-depth: 0
 
       - name: Setup SSH
@@ -22,24 +23,5 @@ jobs:
           ssh-keyscan github.com >> ~/.ssh/known_hosts
 
       - name: Mirror to main repo
-        env:
-          ACTOR: ${{ github.actor }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          git clone git@github.com:EpitechPGE3-2026/G-YEP-500-NCE-5-1-area-1.git /tmp/main-repo
-
-          cd /tmp/main-repo
-          git config user.email "${ACTOR}@users.noreply.github.com"
-          git config user.name "${ACTOR}"
-
-          rsync -a --delete \
-            --exclude='.git' \
-            $GITHUB_WORKSPACE/ . || rsync_exit=$?
-          if [ "${rsync_exit:-0}" -ne 0 ] && [ "${rsync_exit:-0}" -ne 24 ]; then
-            exit $rsync_exit
-          fi
-
-          git add .
-          git commit -m "mirror(Server): #${PR_NUMBER} - ${PR_TITLE}" || echo "Nothing to commit"
-          git push origin main
+          git push --force git@github.com:EpitechPGE3-2026/G-YEP-500-NCE-5-1-area-1.git HEAD:refs/heads/main

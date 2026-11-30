@@ -56,7 +56,7 @@ Un simple commentaire de review (sans approbation ni demande de changements) est
 
 ## Mirroring vers le dépôt Epitech
 
-Le code du projet est copié automatiquement vers le **dépôt Epitech `AREA`** (`EpitechPGE3-2026/G-YEP-500-NCE-5-1-area-1`, branche `main`) à chaque **merge d'une PR sur `prod`**.
+La branche `prod`, avec **tout son historique de commits**, est copiée automatiquement vers le **dépôt Epitech `AREA`** (`EpitechPGE3-2026/G-YEP-500-NCE-5-1-area-1`, branche `main`) à chaque **merge d'une PR sur `prod`**.
 
 ### Quand le mirroring se déclenche
 
@@ -70,16 +70,8 @@ Seul le code validé et stable de `prod` arrive donc sur le dépôt Epitech. Pou
 
 ### Ce que fait le workflow
 
-1. Récupère le dépôt avec tout son historique.
+1. Récupère la branche `prod` avec tout son historique.
 2. Configure l'accès SSH grâce au secret `SSH_PRIVATE_KEY` (clé autorisée à écrire sur le dépôt Epitech).
-3. Clone le dépôt Epitech.
-4. Synchronise le contenu de ce dépôt vers le clone, **sans le dossier `.git`**.
-5. Crée un commit au nom de la personne qui a déclenché le workflow, avec le message :
+3. Pousse `prod` sur `main` du dépôt Epitech, **en force** : chaque commit arrive avec son auteur, sa date et son message d'origine.
 
-   ```text
-   mirror(Server): #<n° de la PR> - <titre de la PR>
-   ```
-
-6. Pousse le commit sur `main` du dépôt Epitech. S'il n'y a aucun changement, rien n'est poussé.
-
-> **Attention :** la synchronisation utilise l'option `--delete`. Le dépôt Epitech devient une **copie exacte** de ce dépôt : tout fichier qui n'existe que sur le dépôt Epitech est **supprimé** au prochain mirroring.
+> **Attention :** le push est forcé. La branche `main` du dépôt Epitech devient une **copie exacte** de `prod` : tout commit qui n'existe que sur le dépôt Epitech est **supprimé** au prochain mirroring.

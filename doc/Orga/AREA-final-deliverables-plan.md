@@ -1,13 +1,10 @@
 # Plan des tâches : livrables du rendu final
 
-> **Milestone :** Final Product · **Dépendance de planification :** issue #23
-> **Statut :** prévisionnel, à valider en sprint planning. Les responsables ci-dessous sont proposés d'après `OWNERSHIP.md` ; aucune tâche Final n'est déclarée terminée.
-
 ## 1. Périmètre et calendrier
 
-Ce plan complète le découpage de la base commune et des features sélectionnées. Il ne remplace pas les tâches spécialisées déjà détaillées, notamment dans `MOBILE_CLIENT_TASKS.md`, `ACCESSIBILITY_I18N_TASKS.md` et `ACCESSIBILITY_AUDIT_TASK.md`.
+Ce plan complète le découpage de la base commune et des features sélectionnées. Il ne remplace pas les tâches spécialisées déjà détaillées, notamment dans [`MOBILE_CLIENT_TASKS.md`](./MOBILE_CLIENT_TASKS.md), [`ACCESSIBILITY_I18N_TASKS.md`](./ACCESSIBILITY_I18N_TASKS.md) et [`ACCESSIBILITY_AUDIT_TASK.md`](./ACCESSIBILITY_AUDIT_TASK.md).
 
-Le calendrier suit `ChoixEtJustificationMethode.md` : Sprint 0 = Plan, Sprints 1 à 3 = MVP, puis sprints hebdomadaires de la phase Final. La date du rendu final n'étant pas fixée dans les documents présents, les tâches sont positionnées par rapport au rendu : **F-3**, **F-2**, **F-1** (trois, deux et une semaines avant), puis **F-0** (semaine du rendu). Si la phase Final dure moins de quatre semaines, ces créneaux seront regroupés en sprint planning en préservant les dépendances.
+Le calendrier suit [`ChoixEtJustificationMethode.md`](../ChoixEtJustificationMethode.md) : Sprint 0 = Plan, Sprints 1 à 3 = MVP, puis sprints hebdomadaires de la phase Final. La date du rendu final n'étant pas fixée dans les documents présents, les tâches sont positionnées par rapport au rendu : **F-3**, **F-2**, **F-1** (trois, deux et une semaines avant), puis **F-0** (semaine du rendu). Si la phase Final dure moins de quatre semaines, ces créneaux seront regroupés en sprint planning en préservant les dépendances.
 
 **Hypothèse de planification :** les cinq membres sont disponibles pour les répétitions finales. Les tâches transverses sont réparties entre Eric, Ana, Florent, Soha et Hilal ; les responsables définitifs et échéances seront validés sur GitHub Projects.
 
@@ -17,7 +14,7 @@ Le calendrier suit `ChoixEtJustificationMethode.md` : Sprint 0 = Plan, Sprints 1
 |---|---|---:|---|---|---|---|
 | F1 | Vérifier le périmètre de la base commune : serveur, web, Android, comptes confirmés, login local/OIDC, services OAuth2, hooks autonomes, workflows et conditions, key paths, découverte des services | 3 | Eric (coordination), tous (validation) | F-3 | MVP, backlog de la base commune | Matrice des exigences du sujet avec lien vers test, écran ou scénario reproductible pour chaque exigence ; aucune exigence oubliée |
 | F2 | Finaliser l'intégration serveur–web–mobile et vérifier que les deux clients proposent les mêmes Services, Actions et REActions utiles | 5 | Ana (coordination), Florent et Hilal (clients) | F-3 à F-2 | F1, endpoints OpenAPI, écrans web et mobile | Parcours complets testés sur les deux clients ; détection et erreurs documentées ; catalogue fourni par le serveur |
-| F3 | Finaliser les six features sélectionnées et réunir les preuves de **tous** leurs critères : AI-NODE, AI-EVAL, ENG-RETRY, ENG-ADR, SEC-CRYPTO, SYS-BACKUP | 5 | Chaque responsable selon `OWNERSHIP.md` ; Soha coordonne | F-3 à F-2 | MVP, implémentations des six features | Tableau des critères avec preuve reproductible et responsable ; le total de points livrés est recalculé honnêtement (feature incomplète = 0 point) |
+| F3 | Finaliser les six features sélectionnées et réunir les preuves de **tous** leurs critères : AI-NODE, AI-EVAL, ENG-RETRY, ENG-ADR, SEC-CRYPTO, SYS-BACKUP | 5 | Chaque responsable selon [`OWNERSHIP.md`](./OWNERSHIP.md) ; Soha coordonne | F-3 à F-2 | MVP, implémentations des six features | Tableau des critères avec preuve reproductible et responsable ; le total de points livrés est recalculé honnêtement (feature incomplète = 0 point) |
 | F4 | Vérifier la construction et le lancement reproductibles avec Docker Compose, l'accès serveur/web et la production d'un APK Android installable | 3 | Hilal (mobile), Eric (serveur), Florent (web) | F-2 | F2, configuration Compose | Un membre repart d'un environnement propre, suit les commandes documentées, démarre la pile et installe l'APK |
 | F5 | Finaliser les tests unitaires/fonctionnels (succès et échecs), la conformité OpenAPI, la CI, les comportements des hooks et la fiabilité des workflows | 5 | Ana (serveur), Florent (web), Hilal (mobile) | F-2 à F-1 | F2, F3, F4 | Lint, tests et build passent sur une PR ; écarts OpenAPI détectés ; cas d'erreur et non-duplication observables |
 | F6 | Vérifier les seuils du sujet et la démonstration de la base commune : services `S ≥ 1 + M`, au moins la moitié nécessitant OAuth2, `A + R ≥ 2M + 2`, difficulté sélectionnée `D ≥ 2M` | 2 | Eric (coordination) | F-1 | F1, F2, F3 | Comptage documenté sur les fonctionnalités réellement accessibles depuis le client le moins complet ; pour M = 5, S ≥ 6, A + R ≥ 12, D ≥ 10 |
@@ -27,9 +24,9 @@ Le calendrier suit `ChoixEtJustificationMethode.md` : Sprint 0 = Plan, Sprints 1
 | ID | Tâche | Pts | Responsable proposé | Période | Dépend de | Critère d'acceptation |
 |---|---|---:|---|---|---|---|
 | F7 | Mettre à jour `README.md` : installation, lancement Compose, clients, production de l'APK, configuration, commandes de tests, API publique et lien vers l'OpenAPI navigable | 3 | Eric, avec relecture de Hilal et Florent | F-2 à F-1 | F4, F5 | Un membre qui découvre le dépôt peut installer, lancer et tester le produit uniquement avec le README |
-| F8 | Mettre à jour `HOWTOCONTRIBUTE.md` : ajouter un Service, une Action, une REAction et un type de nœud, conventions et vérifications | 3 | Ana, relecture Soha | F-2 à F-1 | F2, F5, architecture des connecteurs | Procédure suivie par un autre membre pour ajouter un petit composant sans instructions orales |
-| F9 | Réaliser les audits finaux web et mobile, corriger ou justifier les constats et committer le rapport honnête d'accessibilité | 3 | Soha (rapport), Ana (audit web), Hilal (audit mobile) | F-2 à F-1 | Fonctionnalités des clients stabilisées, tâches D1 à D4 de `ACCESSIBILITY_AUDIT_TASK.md` | Rapport avec outils, écrans, dates, mesures, corrections, défauts non corrigés et limites ; comparer MVP et Final |
-| F10 | Vérifier les deux langues sur le parcours principal des deux clients et consigner les limites éventuelles | 2 | Florent (web), Hilal (mobile) | F-1 | F2, tâche B4 de `ACCESSIBILITY_AUDIT_TASK.md` | Parcours principal vérifié dans deux langues ; captures ou tests des écrans concernés et défauts suivis |
+| F8 | Mettre à jour [`HOWTOCONTRIBUTE.md`](../HOWTOCONTRIBUTE.md) : ajouter un Service, une Action, une REAction et un type de nœud, conventions et vérifications | 3 | Ana, relecture Soha | F-2 à F-1 | F2, F5, architecture des connecteurs | Procédure suivie par un autre membre pour ajouter un petit composant sans instructions orales |
+| F9 | Réaliser les audits finaux web et mobile, corriger ou justifier les constats et committer le rapport honnête d'accessibilité | 3 | Soha (rapport), Ana (audit web), Hilal (audit mobile) | F-2 à F-1 | Fonctionnalités des clients stabilisées, tâches D1 à D4 de [`ACCESSIBILITY_AUDIT_TASK.md`](./ACCESSIBILITY_AUDIT_TASK.md) | Rapport avec outils, écrans, dates, mesures, corrections, défauts non corrigés et limites ; comparer MVP et Final |
+| F10 | Vérifier les deux langues sur le parcours principal des deux clients et consigner les limites éventuelles | 2 | Florent (web), Hilal (mobile) | F-1 | F2, tâche B4 de [`ACCESSIBILITY_AUDIT_TASK.md`](./ACCESSIBILITY_AUDIT_TASK.md) | Parcours principal vérifié dans deux langues ; captures ou tests des écrans concernés et défauts suivis |
 | F11 | Mettre à jour la documentation technique : architecture, persistance, hooks, règles et échecs des workflows, ADR, fonctionnalités optionnelles et preuves | 3 | Soha (coordination), Eric et Ana (serveur) | F-1 | F3, F5, F8 | Les choix et leurs conséquences correspondent à l'implémentation réelle ; chaque critère optionnel renvoie à une preuve |
 
 ## 4. Bilan du projet et artefacts finaux de planification
@@ -55,12 +52,12 @@ Le calendrier suit `ChoixEtJustificationMethode.md` : Sprint 0 = Plan, Sprints 1
 
 1. **Issue #23 → ce plan** : vérifier que les tâches et la planification globale du projet sont alignées avant de figer les échéances.
 2. **Fonctionnalités et intégration (F1–F6) → documentation et démo (F7–F11, F16)** : documenter le produit réel, pas une architecture seulement envisagée.
-3. **Audit final (F9)** : appliquer les tâches D1 à D4 déjà détaillées dans `ACCESSIBILITY_AUDIT_TASK.md`, sans les recréer dans ce fichier.
+3. **Audit final (F9)** : appliquer les tâches D1 à D4 déjà détaillées dans [`ACCESSIBILITY_AUDIT_TASK.md`](./ACCESSIBILITY_AUDIT_TASK.md), sans les recréer dans ce fichier.
 4. **Historique des sprints (F12–F13) → post-mortem (F14)** : conserver les écarts et leurs raisons, y compris les travaux non aboutis.
 5. **Démo du workflow (F16) → environnement et vidéo (F18–F19) → répétition (F20)** : le plan de secours ne doit pas être créé à la dernière minute.
 
 ## 7. Definition of Done du rendu final
 
-Le rendu final est prêt lorsque les preuves du produit complet et des features sélectionnées sont accessibles ; que `README.md`, `HOWTOCONTRIBUTE.md` et le rapport d'accessibilité correspondent au produit livré ; que le board final et le post-mortem racontent les faits ; et que l'équipe peut **démontrer en direct** un workflow avec au moins quatre REActions et défendre ses décisions. Les défauts non corrigés et limites restent explicitement documentés.
+Le rendu final est prêt lorsque les preuves du produit complet et des features sélectionnées sont accessibles ; que `README.md`, [`HOWTOCONTRIBUTE.md`](../HOWTOCONTRIBUTE.md) et le rapport d'accessibilité correspondent au produit livré ; que le board final et le post-mortem racontent les faits ; et que l'équipe peut **démontrer en direct** un workflow avec au moins quatre REActions et défendre ses décisions. Les défauts non corrigés et limites restent explicitement documentés.
 
 **À valider en planning :** dates exactes de Final, capacité disponible, estimations, responsables transverses, statut réel de l'issue #23 et tickets d'implémentation existants à lier à chaque ligne. Les noms et les points ci-dessus ne sont pas des affectations déjà approuvées.

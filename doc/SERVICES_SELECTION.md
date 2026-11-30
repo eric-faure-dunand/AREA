@@ -23,7 +23,7 @@
 - 6 services ≥ 1 + 5 = 6.
 - 4 services OAuth2 sur 6 ≥ 3 (la moitié). La marge d'un service OAuth2 couvre le risque qu'un connecteur ne puisse pas être livré (section 5).
 
-Les noms et paramètres exacts des Actions et REActions sont définis dans #4. Les pistes ci-dessous servent de point de départ.
+Les noms et paramètres proposés des Actions et REActions sont définis dans [ACTIONS_REACTIONS.md](ACTIONS_REACTIONS.md). Les pistes ci-dessous servent de point de départ.
 
 ## 3. Détail par service
 
@@ -96,4 +96,4 @@ Gmail et Google Calendar partagent le même compte et la même autorisation OAut
 | **Discord** : détecter un nouveau message demande un bot, en plus de l'autorisation OAuth2 | Prioriser la REAction (envoi) ; l'Action (détection) est un bonus si le temps le permet |
 | Les fournisseurs n'acceptent comme adresse de retour OAuth2 que `https://` ou `http://localhost` | Serveur joignable en `https://` pour la démonstration mobile (voir [PropositionArchi_Hilal.md](archi/PropositionArchi_Hilal.md#9-risques-et-questions-ouvertes)) |
 | Un service tiers est en panne le jour de la démonstration | Enregistrer une vidéo de secours, comme le demande le sujet |
-| Lecture du sujet : « Each Service offers at least two components: an Action […], a REAction » | Lecture retenue : chaque service propose **au moins deux composants**. Météo et NASA n'ont que des Actions. À confirmer avec le local manager |
+| Lecture du sujet : « Each Service offers at least two components: an Action […], a REAction » | Pour #4, l'interprétation retenue est **au moins deux composants utiles par service**, Actions et/ou REActions. Les services en lecture seule peuvent donc proposer uniquement des Actions. |

@@ -1,7 +1,5 @@
 # Sélection des services
 
-Issue #3. Ce document fixe la liste des services proposés par AREA et le besoin réel auquel chacun répond.
-
 ## 1. Ce que demande le sujet
 
 - **S ≥ 1 + M** : avec 5 membres, **au moins 6 services**, disponibles sur **les deux clients** (les comptes se font sur le client le moins complet).

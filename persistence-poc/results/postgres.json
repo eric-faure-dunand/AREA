@@ -1,0 +1,7 @@
+{
+  "backend": "postgres",
+  "date": "2026-11-30 15:52:11",
+  "scenarios": [],
+  "status": "NON EXÉCUTÉ",
+  "raison": "OperationalError: connection failed: connection to server at \"127.0.0.1\", port 54329 failed: server closed the connection unexpectedly\n\tThis probably means the server terminated "
+}

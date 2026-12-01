@@ -3,6 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { tabTo } from "./helpers";
 
 const catalogue = JSON.parse(readFileSync(new URL("../../shared/about.json", import.meta.url), "utf8"));
 const XSS_PAYLOAD = '<img src=x onerror="window.__xss = true">';
@@ -54,8 +55,7 @@ test("W2 : le changement de langue traduit la page et met à jour l'attribut lan
 });
 
 test("W2 : le formulaire se remplit et s'envoie au clavier seul", async ({ page }) => {
-  await page.keyboard.press("Tab"); // sélecteur de langue
-  await page.keyboard.press("Tab");
+  await tabTo(page, page.getByLabel("Adresse e-mail"));
   await page.keyboard.type("clavier@example.com");
   await page.keyboard.press("Tab");
   await page.keyboard.type("motdepasse");

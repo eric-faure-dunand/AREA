@@ -23,5 +23,11 @@
     "none": "none",
     "loading": "Loading the catalogue…",
     "error": "The catalogue could not be loaded."
+  },
+  "nav": {
+    "label": "Pages",
+    "register": "Sign up",
+    "list": "Builder: step list",
+    "canvas": "Builder: canvas"
   }
 }

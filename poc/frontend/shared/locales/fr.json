@@ -23,5 +23,11 @@
     "none": "aucune",
     "loading": "Chargement du catalogue…",
     "error": "Impossible de charger le catalogue."
+  },
+  "nav": {
+    "label": "Pages",
+    "register": "Inscription",
+    "list": "Builder : liste d’étapes",
+    "canvas": "Builder : canvas"
   }
 }

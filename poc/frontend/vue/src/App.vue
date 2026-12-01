@@ -1,41 +1,39 @@
 <script setup lang="ts">
-// Page unique du PoC : inscription (W2, W3) et catalogue des services (W4, W5).
-import { onMounted, ref, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
-import { type Catalogue, loadCatalogue, register, type RegisterError } from "./api";
+import BuilderPage from "./builder/BuilderPage.vue";
+import RegisterPage from "./RegisterPage.vue";
 
-type Component = Catalogue["services"][number]["actions"][number];
+const PAGES = [
+  { hash: "#/", key: "nav.register" },
+  { hash: "#/liste", key: "nav.list" },
+  { hash: "#/canvas", key: "nav.canvas" },
+] as const;
 
 const { t, locale } = useI18n();
-const catalogue = ref<Catalogue | null>(null);
-const catalogueFailed = ref(false);
-const result = ref<RegisterError | "OK" | null>(null);
-const email = ref("");
-const password = ref("");
 
-onMounted(async () => {
-  try {
-    catalogue.value = await loadCatalogue();
-  } catch {
-    catalogueFailed.value = true;
-  }
-});
+// Page courante lue dans l'ancre de l'URL : pas de routeur pour un PoC.
+const hash = ref(window.location.hash || "#/");
+const update = () => (hash.value = window.location.hash || "#/");
+onMounted(() => window.addEventListener("hashchange", update));
+onUnmounted(() => window.removeEventListener("hashchange", update));
+const builder = computed(() => (hash.value === "#/liste" ? "list" : hash.value === "#/canvas" ? "canvas" : null));
 
 watchEffect(() => {
   document.documentElement.lang = locale.value;
 });
-
-async function onSubmit() {
-  result.value = (await register(email.value, password.value)) ?? "OK";
-}
-
-const names = (components: Component[]) =>
-  components.map((c) => c.name).join(", ") || t("services.none");
 </script>
 
 <template>
   <header>
     <p class="brand">AREA · PoC Vue</p>
+    <nav :aria-label="t('nav.label')">
+      <ul>
+        <li v-for="page in PAGES" :key="page.hash">
+          <a :href="page.hash" :aria-current="hash === page.hash ? 'page' : undefined">{{ t(page.key) }}</a>
+        </li>
+      </ul>
+    </nav>
     <label>
       {{ t("lang.label") }}
       <select v-model="locale">
@@ -44,46 +42,8 @@ const names = (components: Component[]) =>
       </select>
     </label>
   </header>
-  <main>
-    <h1>{{ t("register.title") }}</h1>
-    <form @submit.prevent="onSubmit">
-      <label>
-        {{ t("register.email") }}
-        <input v-model="email" name="email" type="email" autocomplete="email" required />
-      </label>
-      <label>
-        {{ t("register.password") }}
-        <input
-          v-model="password"
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          minlength="8"
-          required
-        />
-      </label>
-      <button type="submit">{{ t("register.submit") }}</button>
-    </form>
-    <p v-if="result === 'OK'" role="status" class="message-ok">{{ t("register.success") }}</p>
-    <p v-else-if="result" role="alert" class="message-error">{{ t(`register.errors.${result}`) }}</p>
-
-    <section aria-labelledby="services-title">
-      <h2 id="services-title">{{ t("services.title") }}</h2>
-      <p v-if="catalogueFailed" role="alert" class="message-error">{{ t("services.error") }}</p>
-      <p v-else-if="!catalogue">{{ t("services.loading") }}</p>
-      <ul v-else class="services">
-        <li v-for="service in catalogue.services" :key="service.id">
-          <h3>{{ service.name }}</h3>
-          <!-- Texte venant du serveur : interpolé, jamais interprété comme du HTML (W5). -->
-          <p>{{ service.description }}</p>
-          <dl>
-            <dt>{{ t("services.actions") }}</dt>
-            <dd>{{ names(service.actions) }}</dd>
-            <dt>{{ t("services.reactions") }}</dt>
-            <dd>{{ names(service.reactions) }}</dd>
-          </dl>
-        </li>
-      </ul>
-    </section>
+  <main :class="{ wide: builder }">
+    <BuilderPage v-if="builder" :key="builder" :form="builder" />
+    <RegisterPage v-else />
   </main>
 </template>

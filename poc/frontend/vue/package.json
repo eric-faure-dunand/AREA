@@ -11,6 +11,7 @@
     "lint": "oxlint"
   },
   "dependencies": {
+    "@vue-flow/core": "^1.48.2",
     "openapi-fetch": "^0.17.0",
     "vue": "^3.5.46",
     "vue-i18n": "^11.4.24"

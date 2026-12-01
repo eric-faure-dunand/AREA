@@ -1,6 +1,6 @@
 import { type Edge, type Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { stepLabel, type Workflow } from "../../../shared/builder/workflow";
 import type { Catalogue } from "../api";
 import { AddReaction, ConditionEditor, StepEditor } from "./editors";
@@ -12,6 +12,8 @@ interface Props {
 }
 
 const ROW = 90;
+// Le zoom minimal par défaut (0,5) ne permet pas d'afficher 25 réactions.
+const MIN_ZOOM = 0.2;
 
 /** Place les nœuds : chaîne principale au centre, branche vraie à gauche, fausse à droite. */
 function layout(workflow: Workflow, catalogue: Catalogue) {
@@ -52,6 +54,12 @@ export default function CanvasBuilder(props: Props) {
   const { workflow, catalogue } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const { nodes, edges } = layout(workflow, catalogue);
+  const flow = useRef<{ fitView: () => unknown } | null>(null);
+
+  // La vue est recadrée à chaque ajout ; sans cela, les nouveaux nœuds sortent du canvas.
+  useEffect(() => {
+    flow.current?.fitView();
+  }, [nodes.length]);
   const step = [workflow.trigger, ...workflow.main, ...workflow.yes, ...workflow.no].find((s) => s.id === selected);
 
   return (
@@ -67,6 +75,8 @@ export default function CanvasBuilder(props: Props) {
           }}
           nodesDraggable={false}
           nodesConnectable={false}
+          minZoom={MIN_ZOOM}
+          onInit={(instance) => (flow.current = instance)}
           fitView
         />
       </div>

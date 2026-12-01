@@ -111,3 +111,45 @@ JS + CSS compressés (gzip), application commune seule : Svelte 37,8 kB, Vue 49,
 | WP5.3 Suivi des correctifs, WP5.4 Sessions et jetons | Non mesurés ; WP5.4 dépend du serveur |
 | WP10 Maturité, communauté | Non mesurée |
 | Navigateurs autres que Chromium, lecteur d'écran réel | Tests joués sur Chromium, avec axe et le clavier seulement |
+
+## 4. Forme du builder
+
+Grille BF1 à BF6 de [FRONTEND.md §6](FRONTEND.md#6-forme-du-builder-de-workflows-web-uniquement), sur les prototypes React et Vue :
+
+| Critère | Liste d'étapes | Canvas |
+|---|---|---|
+| **Éliminatoire** : chaîne construite sans souris | Oui | Oui, parce que l'édition se fait dans un panneau latéral et que les nœuds sont reliés automatiquement : la liaison à la souris n'a pas d'équivalent clavier |
+| BF1 Clavier et lecteur d'écran | 0 violation axe ; HTML natif (titres, listes, champs étiquetés) ; beaucoup d'appuis sur Tab car tous les éditeurs sont ouverts (54 + 72 dans le parcours testé) | 0 violation axe (React après correction de son lien d'attribution) ; moins d'appuis sur Tab (40 à 55) ; textes d'accessibilité de la bibliothèque en anglais |
+| BF2 Lisibilité de la condition | Deux colonnes, sans flèches | Les deux branches et leurs flèches se voient d'un coup d'œil |
+| BF3 Mapping des données | Identique : même éditeur, seules les clés des nœuds antérieurs sont proposées | Identique |
+| BF4 Nombre de nœuds non borné | 25 réactions : la page s'allonge et reste lisible | 25 réactions : zoom à 0,22 pour tout afficher, libellés de moins de 3 px ; il a fallu ajouter un recadrage automatique |
+| BF5 Effort de mise en œuvre et de test | Aucun problème rencontré | Disposition des nœuds, synchronisation de la sélection, recadrage, attribution : 4 problèmes à corriger dans le PoC |
+| BF6 Intuitivité | Non mesurée (test avec des utilisateurs prévu en WC14) | Non mesurée |
+
+**Forme retenue : liste d'étapes.** Elle passe le critère éliminatoire sans contournement, reste lisible quel que soit le nombre de réactions (BF4), et n'apporte aucune bibliothèque supplémentaire (BF5). Le canvas n'est meilleur que sur BF2 (lecture de la condition). Le défaut mesuré de la liste (nombre d'appuis sur Tab) se traite dans le builder réel : déplacer le focus sur la réaction ajoutée, replier les réactions non éditées. Cette décision sera consignée dans l'ADR de la tâche WB1.
+
+## 5. Choix final : React + Vite + TypeScript
+
+**Justification** (critères évalués) :
+
+- **WP5.2** : React est le seul candidat sans aucune vulnérabilité signalée par `npm audit`, en production comme en développement, et il passe la CSP stricte sans réglage.
+- **WE2, WP1** : React a passé tous les scénarios du builder ; React Flow permet de traduire ses textes d'accessibilité, ce qui laisse ouverte une vue graphique en lecture seule plus tard. Vue Flow ne le permet pas, ce qui poserait problème avec les deux langues exigées.
+- **WE3, WP7** : i18next et Testing Library ont fonctionné sans configuration particulière, sans les contournements nécessaires pour Svelte (tests sous jsdom, dépendance vulnérable) et Angular (CSP, i18n, cible de test).
+- React est le seul candidat dont l'outillage accepte déjà TypeScript 7, version utilisée côté serveur dans [BACKEND_POC.md](../../Backend/BACKEND_POC.md).
+
+**Compromis acceptés** (observés dans le PoC) :
+
+- le build est le plus lourd : 91,0 kB gzip contre 55,1 kB pour Vue avec le builder en liste (WP9, poids 4) ;
+- l'application est assemblée à partir de bibliothèques séparées (i18n, client HTTP, tests) au lieu d'un ensemble intégré.
+
+**Écart avec Vue.** Vue est un second proche : mêmes résultats sur l'accessibilité, l'OpenAPI et le builder, build plus léger. La différence porte sur la sécurité des dépendances (vulnérabilités dans ses outils de test) et sur les textes d'accessibilité de Vue Flow, ce qui compte seulement si une vue graphique est ajoutée. La compétence de l'équipe (WP8) n'a pas été mesurée : si elle était nettement en faveur de Vue, l'équipe devrait réévaluer ce choix en sprint planning et consigner la révision.
+
+## 6. Ce que ce choix implique pour la suite
+
+- WC1 à WC3 de [WEB_CLIENT.md](../../managment/tasks/WEB_CLIENT.md) : projet React + Vite + TypeScript, i18next, client généré par `openapi-typescript` et `openapi-fetch`, Vitest + Testing Library, Playwright + axe-core en CI.
+- Le service du client web dans Docker Compose (D4) peut reprendre l'image du PoC : build Node.js puis nginx avec la CSP stricte.
+- Les choix du framework et de la forme du builder sont à consigner dans des ADR (F7, WB1).
+
+## 7. Client mobile
+
+À compléter par le responsable du client mobile (Hilal), avec les PoC M1 à M8 de [FRONTEND.md](FRONTEND.md#client-mobile-4-candidats).

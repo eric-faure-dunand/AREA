@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: AREA - contrat d'exemple pour les PoC front-end
+  version: 0.1.0
+  description: >
+    Contrat réduit, servi par le serveur factice (mock-api). Il sert uniquement
+    à vérifier qu'un client typé peut être généré et utilisé par chaque candidat.
+paths:
+  /about.json:
+    get:
+      operationId: getCatalogue
+      summary: Catalogue des Services, Actions et REActions
+      responses:
+        "200":
+          description: Catalogue courant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Catalogue"
+  /api/auth/register:
+    post:
+      operationId: register
+      summary: Crée un compte local
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Compte créé, en attente de confirmation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          description: Corps invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Adresse e-mail déjà utilisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    Account:
+      type: object
+      required: [id, email]
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, EMAIL_TAKEN]
+        message:
+          type: string
+    Param:
+      type: object
+      required: [name, type, required]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [string, number]
+        required:
+          type: boolean
+    Component:
+      type: object
+      required: [id, name, description, params, publishes]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        params:
+          type: array
+          items:
+            $ref: "#/components/schemas/Param"
+        publishes:
+          type: array
+          items:
+            type: string
+    Service:
+      type: object
+      required: [id, name, description, actions, reactions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Component"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Component"
+    Catalogue:
+      type: object
+      required: [version, services]
+      properties:
+        version:
+          type: integer
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/Service"

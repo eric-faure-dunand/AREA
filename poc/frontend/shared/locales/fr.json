@@ -1,0 +1,33 @@
+{
+  "lang": {
+    "label": "Langue",
+    "fr": "Français",
+    "en": "English"
+  },
+  "register": {
+    "title": "Créer un compte",
+    "email": "Adresse e-mail",
+    "password": "Mot de passe (8 caractères minimum)",
+    "submit": "Créer mon compte",
+    "success": "Compte créé. Consultez vos e-mails pour le confirmer.",
+    "errors": {
+      "EMAIL_TAKEN": "Cette adresse e-mail est déjà utilisée.",
+      "VALIDATION_ERROR": "Vérifiez l'adresse e-mail et le mot de passe.",
+      "NETWORK": "Le serveur est injoignable."
+    }
+  },
+  "services": {
+    "title": "Services disponibles",
+    "actions": "Actions",
+    "reactions": "REActions",
+    "none": "aucune",
+    "loading": "Chargement du catalogue…",
+    "error": "Impossible de charger le catalogue."
+  },
+  "nav": {
+    "label": "Pages",
+    "register": "Inscription",
+    "list": "Builder : liste d’étapes",
+    "canvas": "Builder : canvas"
+  }
+}

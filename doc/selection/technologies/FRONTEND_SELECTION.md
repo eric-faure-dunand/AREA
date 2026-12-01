@@ -2,8 +2,6 @@
 
 ## 1. Technologies considérées
 
-Les candidats et les critères viennent de [FRONTEND.md](FRONTEND.md) (#10). Les résultats viennent du code exploratoire décrit dans [FRONTEND_POC.md](FRONTEND_POC.md) (#11). Ce document traite le **client web** ; la section du client mobile reste à écrire (section 7).
-
 | Candidat | Famille | Versions testées dans le PoC |
 |---|---|---|
 | **React + Vite** (TypeScript) | Bibliothèque | React 19.3.1, Vite 8.4.0, TypeScript 7.0.2 |

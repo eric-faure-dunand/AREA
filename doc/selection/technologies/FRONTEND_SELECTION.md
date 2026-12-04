@@ -1,4 +1,4 @@
-# Front-end : document de sélection (client web)
+# Front-end : document de sélection (client web et client mobile)
 
 ## 1. Technologies considérées
 
@@ -150,4 +150,30 @@ Grille BF1 à BF6 de [FRONTEND.md §6](FRONTEND.md#6-forme-du-builder-de-workflo
 
 ## 7. Client mobile
 
-À compléter par le responsable du client mobile (Hilal), avec les PoC M1 à M8 de [FRONTEND.md](FRONTEND.md#client-mobile-4-candidats).
+### 7.1 Comparaison effectuée
+
+Deux candidats de [FRONTEND.md](../../Frontend/selection/FRONTEND.md#client-mobile-4-candidats) ont été prototypés : **Flutter** et **React Native (Expo)**, les deux envisagés par l'équipe. Kotlin Compose et Capacitor ne l'ont pas été, faute de temps (section 9 de FRONTEND.md) : Kotlin ne partage rien avec le web, et Capacitor dépend d'une WebView dont l'accessibilité avec TalkBack est incertaine.
+
+La même application a été écrite avec les deux candidats, puis testée le 30/11 sur l'émulateur Android (Pixel 7, Android 15), en pilotant l'interface par `adb` et `uiautomator`. Le code exploratoire n'a pas été conservé dans le dépôt.
+
+| Critère | Flutter 3.41 | React Native 0.86 (Expo 57) |
+|---|---|---|
+| **ME1** : APK produit dans Docker, sans service cloud | Oui, en 6 min 14 s | Oui, en 8 min 46 s |
+| Espace disque pour le build | ≈ 10,4 Go | ≈ 10,5 Go |
+| Taille de l'APK (arm64 + x86_64) | 35 Mo | 40 Mo |
+| **ME2** : adresse du serveur testée (`GET /about.json`), enregistrée, conservée après redémarrage ; adresse invalide ou serveur injoignable refusés | Oui | Oui |
+| **MS1** : jeton factice relu depuis le stockage sécurisé après redémarrage | Oui (`flutter_secure_storage`) | Oui (`expo-secure-store`) |
+| **ME5** : chaque bouton et champ a un libellé, zones tactiles ≥ 48 dp | Oui | Oui |
+| Trafic HTTP en clair refusé sauf exception de développement (`network_security_config`) | Configuré | Configuré |
+
+Non vérifiés : l'écoute réelle avec TalkBack, Accessibility Scanner, et l'absence du jeton en clair dans les fichiers de l'application (l'image d'émulateur utilisée interdit `adb root`). Ils sont à vérifier sur le client réel.
+
+### 7.2 Choix : React Native (Expo) + TypeScript
+
+Les deux candidats ont passé les mêmes critères éliminatoires, avec des résultats proches. Le choix se fait donc sur la cohérence avec le reste de la stack :
+
+- **même langage partout** : le client web est en React + TypeScript (section 5) et le serveur en NestJS (TypeScript). Les types générés depuis l'OpenAPI et les traductions peuvent être partagés, et tous les membres peuvent relire le code mobile ;
+- **même modèle de composants que le web** : React, hooks, Testing Library ;
+- l'APK se construit localement dans Docker, sans le service cloud d'Expo (EAS).
+
+**Compromis acceptés** : build plus long (≈ 2 min 30 s de plus) et APK un peu plus lourd (5 Mo) ; le build demande le NDK Android (≈ 3 Go), téléchargé par Gradle.

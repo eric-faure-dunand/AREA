@@ -6,6 +6,7 @@ Ce plan décline les livrables attendus au MVP, quatre semaines après le début
 
 | Sujet | Plan de référence |
 |---|---|
+| Périmètre attendu au MVP (questions au local manager, #109) | [MVP_SCOPE.md](../MVP_SCOPE.md) |
 | Construction et lancement reproductibles | [BUILD_AND_LAUNCH_TASKS.md](BUILD_AND_LAUNCH_TASKS.md) |
 | Workflow, moteur et validation | [WORKFLOW_ENGINE_TASKS.md](WORKFLOW_ENGINE_TASKS.md) |
 | Données entre nœuds | [DATA_FLOW_TASKS.md](DATA_FLOW_TASKS.md) |

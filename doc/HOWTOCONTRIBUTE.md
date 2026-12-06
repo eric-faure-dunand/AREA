@@ -65,6 +65,7 @@ Bonnes pratiques :
 
 Règles **obligatoires** pour toute PR :
 
+- **Le code respecte les [standards de code](quality/CODING_STANDARDS.md)** : conventions, clean code, architecture et sécurité. Les relecteurs les vérifient avec la checklist du modèle de PR.
 - **Le code doit être documenté.**
 - **Chaque issue doit s'accompagner de tests** : des tests **fonctionnels** et des tests **unitaires**, ajoutés dans la même PR.
 - **Nombre de reviewers requis :**
@@ -86,6 +87,7 @@ Lors de la création de la PR, les champs de la barre latérale doivent être re
 
 - [ ] La branche est partie de `dev` et est à jour avec celle-ci.
 - [ ] Les commits respectent la convention `add` / `change` / `remove`.
+- [ ] Le code respecte les [standards de code](quality/CODING_STANDARDS.md) ; le lint et le formatage passent.
 - [ ] Le code ajouté est documenté.
 - [ ] Des tests unitaires couvrent la section ajoutée.
 - [ ] Des tests fonctionnels sont ajoutés pour l'issue.

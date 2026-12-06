@@ -1,383 +1,241 @@
 # Besoins du client web envers le serveur
 
-> **Statut : proposition de l'équipe web (Florent, Soha), à valider avec Eric et Ana.** Une fois validée, elle est recopiée dans la description OpenAPI du serveur (#164), qui devient le seul contrat. Les noms de routes sont des propositions : ce qui compte, c'est le comportement décrit.
+> **Statut : liste de besoins de l'équipe web (Florent, Soha), à discuter avec Eric et Ana.** Ce document dit ce dont le client web a besoin pour avancer seul ; il ne décide pas comment le serveur est construit. Les noms de routes et les exemples JSON ne sont là que pour illustrer : le serveur choisit ses noms, ses formats et son implémentation, et l'OpenAPI qui en sortira (#164) sera le contrat que le web suivra.
 
-## 1. Objectif et règle de travail
+## 1. Pourquoi ce document
 
-Le client web et le serveur sont construits en parallèle par des personnes différentes. Ce document liste **tout ce dont le client web a besoin** du serveur : routes, formats, erreurs, redirections et configuration. L'objectif est que chaque côté avance seul tant qu'il respecte ce contrat.
+Le client web et le serveur sont construits en parallèle. Pour que nous puissions avancer sans attendre chaque route, nous avons besoin de savoir **tôt** ce que le serveur exposera. Ce document regroupe, écran par écran, les données que le web doit afficher ou envoyer et les cas qu'il doit savoir distinguer.
 
-| Règle | Conséquence |
+Ce qui nous permettrait de travailler seuls :
+
+| Demande | Pourquoi |
 |---|---|
-| **L'OpenAPI est le contrat** | Le serveur la sert sur `/docs` (interface navigable) et `/openapi.json`, et une copie est versionnée dans le dépôt. Le web génère ses types depuis ce fichier (`openapi-typescript`) : un changement cassant casse la compilation du web, pas l'application |
-| **Le web développe contre un serveur factice** | Généré depuis l'OpenAPI avec Prism (`prism mock openapi.json`), sans écrire de faux serveur à la main. Il faut donc un **exemple** (`example`) sur chaque réponse, erreurs comprises |
-| **Aucun changement de contrat en silence** | Toute modification d'une route, d'un champ ou d'un code d'erreur passe par une PR qui modifie l'OpenAPI, avec un relecteur de l'équipe web |
-| **La logique métier reste sur le serveur** | Le web ne fait que des aides de saisie. La validation qui fait foi (structure du workflow, références de données) est celle du serveur, à l'enregistrement |
-| **Rien n'est codé en dur dans le web** | Services, Actions, REActions, paramètres, clés publiées et opérateurs de condition viennent du catalogue servi par le serveur |
-| **Le mobile utilise les mêmes routes** | Les différences propres au mobile (jetons au lieu de cookies, retour `area://`) sont signalées dans chaque section ; elles reprennent [PropositionArchi_Hilal.md](../architecture/proposals/PropositionArchi_Hilal.md) |
+| Une description OpenAPI disponible tôt, même incomplète, puis tenue à jour | Le web génère ses types depuis elle : un changement est détecté à la compilation |
+| Si possible, un **exemple** de réponse dans l'OpenAPI, erreurs comprises | Nous pouvons générer un serveur factice depuis l'OpenAPI (par exemple avec Prism) et développer avant que la route soit implémentée |
+| Être prévenus (ou mis en relecture) quand une route utilisée par le web change | Pour adapter le web en même temps |
 
-Chaque route porte une colonne **Quand** : **MVP** si le web en a besoin pour le 18/12, **Final** sinon.
+De notre côté, nous nous engageons à :
 
-## 2. Conventions communes
+- ne passer que par le client généré depuis l'OpenAPI ;
+- ne coder en dur aucun service, Action, REAction ou paramètre : tout vient du catalogue servi par le serveur ;
+- laisser la validation qui fait foi au serveur : le web ne fait que des aides de saisie ;
+- garder stables les pages web vers lesquelles le serveur redirige (section 8).
 
-| Sujet | Proposition |
+Chaque besoin porte une colonne **Quand** : **MVP** si le web en a besoin pour le 18/12 (hypothèses de [MVP_SCOPE.md](../management/MVP_SCOPE.md) : client web présent, workflow créé avec le builder), **Final** sinon.
+
+## 2. Erreurs
+
+Le web traduit tous ses messages en français et en anglais, et le serveur renvoie des codes que les clients traduisent ([ACCESSIBILITY_I18N_TASKS.md](tasks/ACCESSIBILITY_I18N_TASKS.md), section 2). Pour cela, il nous faut :
+
+| Besoin | Pourquoi |
 |---|---|
-| Préfixe | Toutes les routes de l'API sous `/api`. Exceptions : `/about.json`, `/docs` et `/openapi.json` à la racine |
-| Format | JSON en UTF-8. Noms de champs en `camelCase`. Les identifiants du catalogue (`discord_send_message`) et les clés publiées (`media_type`) gardent leur forme déclarée |
-| Dates | Chaînes ISO 8601 en UTC (`2026-12-14T09:30:00Z`) |
-| Identifiants | UUID en chaîne pour les ressources (utilisateur, workflow, exécution) ; `trigger` et `node_N` pour les nœuds d'un workflow |
-| Textes affichés | Le serveur renvoie des **codes** (erreurs, statuts) que les clients traduisent ([ACCESSIBILITY_I18N_TASKS.md](tasks/ACCESSIBILITY_I18N_TASKS.md), section 2). Exception : les libellés du catalogue (section 5) |
-| Pagination | Seulement pour l'historique : `?limit=20&cursor=…`, réponse `{ "items": [...], "nextCursor": "…" ou null }` |
-| Secrets | Aucune réponse ne contient de jeton tiers, de mot de passe, de hash ni de secret de l'application |
-| Taille des requêtes | Limite raisonnable côté serveur (par exemple 256 kB) ; dépassement : `413 PAYLOAD_TOO_LARGE` |
+| Un **code stable** par cas d'erreur, listé dans l'OpenAPI pour chaque route | C'est ce que le web traduit et teste ; un message en texte libre ne peut pas être traduit |
+| Une forme d'erreur **identique sur toutes les routes** | Une seule gestion des erreurs dans le web au lieu d'une par route |
+| Pour un formulaire : le champ en cause | Afficher l'erreur sous le bon champ |
+| Pour un workflow : le nœud et le paramètre en cause (section 6.3) | Afficher l'erreur sur le bon nœud du builder |
+| Tous les problèmes en une fois quand c'est possible | Ne pas obliger l'utilisateur à corriger une erreur à la fois |
 
-### 2.1 Format unique des erreurs
-
-Toutes les erreurs, y compris celles produites par le framework (validation des corps, route inconnue), ont la même forme :
+Exemple de forme qui nous conviendrait (le serveur peut en choisir une autre) :
 
 ```json
-{
-  "code": "WORKFLOW_INVALID",
-  "message": "texte en anglais pour les journaux et le débogage, jamais affiché tel quel",
-  "details": [
-    { "nodeId": "node_4", "field": "params.text", "rule": "REFERENCE_TO_LATER_NODE", "reference": "{{ node_5.message_id }}" }
-  ]
-}
+{ "code": "VALIDATION_ERROR", "details": [{ "field": "email", "rule": "EMAIL_INVALID" }] }
 ```
 
-- `code` : valeur d'une liste fermée, déclarée dans l'OpenAPI pour chaque route ; c'est la seule chose que le web interprète.
-- `details` : facultatif. Pour une erreur de formulaire, un élément par champ (`{ "field": "email", "rule": "EMAIL_INVALID" }`). Pour un workflow, un élément par problème (section 6.4), **tous les problèmes à la fois**, pas seulement le premier.
-- NestJS renvoie par défaut `{ statusCode, message, error }` : il faut un filtre d'exceptions global qui produit ce format.
-
-| Statut HTTP | Utilisation |
-|---|---|
-| `400` | Corps mal formé ou champ invalide (`VALIDATION_ERROR` + `details`) |
-| `401` | Pas de session ou session expirée (`UNAUTHENTICATED`) |
-| `403` | Action interdite pour cet utilisateur (`FORBIDDEN`, `ACCOUNT_NOT_CONFIRMED`) |
-| `404` | Ressource inconnue **ou appartenant à un autre utilisateur** (pour ne pas révéler son existence) |
-| `409` | Conflit (`EMAIL_TAKEN`, `SERVICE_NOT_CONNECTED`, `LAST_LOGIN_METHOD`…) |
-| `422` | Workflow structurellement invalide (`WORKFLOW_INVALID` + `details`), comme dans [PropositionArchi_Eric.md](../architecture/proposals/PropositionArchi_Eric.md) |
-| `5xx` | `INTERNAL_ERROR` ou `SERVICE_UNAVAILABLE`, sans pile d'appels ni détail interne |
+Le web distingue aussi les grandes familles par le statut HTTP : pas de session (pour renvoyer vers la connexion), ressource introuvable, conflit, erreur du serveur.
 
 ## 3. Comptes et session
 
-### 3.1 Session : cookies pour le web, jetons pour le mobile
+### 3.1 Ce dont les écrans ont besoin
 
-Le mécanisme serveur reste celui d'[ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md) : un jeton d'accès court (≈ 15 min) et un jeton de rafraîchissement (≈ 30 jours) avec rotation. Seul le **transport** change selon le client :
+| Écran ou action | Le web envoie | Le web a besoin en retour | Cas à distinguer | Quand |
+|---|---|---|---|---|
+| Inscription | email, nom d'utilisateur, mot de passe, langue de l'interface (si l'email de confirmation doit être traduit, L11) | Confirmation que le compte est créé | Champ invalide (lequel) ; email déjà utilisé ; nom d'utilisateur déjà utilisé | MVP |
+| Confirmation du compte | Le jeton reçu dans le lien de l'email | Succès ou échec | Lien invalide ; lien expiré | MVP |
+| Renvoyer le lien de confirmation | email | Accusé de réception | — | MVP |
+| Connexion locale | identifiant, mot de passe | Une session ouverte et l'utilisateur connecté | Identifiants incorrects ; compte non confirmé (pour proposer de renvoyer le lien) | MVP |
+| Connexion avec un fournisseur externe (OIDC) | — | Une adresse où envoyer le navigateur, puis un retour sur une page web (section 8) | Succès ; échec ; « un compte existe déjà avec cet email » (règle de la section 3 d'[ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md)) | MVP si OIDC est au MVP (Q5 de MVP_SCOPE) |
+| Bouton « Se connecter avec … » | — | La liste des fournisseurs disponibles, si le serveur peut l'exposer ; sinon nous affichons Google | — | MVP |
+| Au chargement de l'application | — | Savoir si une session est ouverte, et l'utilisateur courant (email, nom d'utilisateur, fournisseurs liés) | Pas de session | MVP |
+| Session expirée pendant l'utilisation | — | Un moyen de prolonger la session sans redemander le mot de passe, s'il existe | Prolongation impossible : retour à la connexion | MVP |
+| Déconnexion | — | Fin de la session | — | MVP |
+| Paramètres du compte (U13, Soha) | — | Lier et retirer un fournisseur externe | Fournisseur déjà lié à un autre compte ; dernier moyen de connexion (retrait refusé) | Final |
 
-| | Web | Mobile |
+### 3.2 Session dans le navigateur : notre besoin et nos questions
+
+Côté web, la tâche WC6 demande qu'**aucun jeton de session ne soit lisible par le JavaScript de la page**, ni présent dans l'adresse ou dans les journaux. La façon habituelle d'y arriver est un cookie `HttpOnly` posé par le serveur. Le mobile, lui, a besoin des jetons eux-mêmes ([PropositionArchi_Hilal.md](../architecture/proposals/PropositionArchi_Hilal.md), section 5).
+
+Questions :
+
+1. Le serveur peut-il poser la session du web dans un cookie `HttpOnly`, tout en donnant les jetons au mobile ? Si oui, comment le web doit-il se signaler (un champ, un en-tête, une route différente) ?
+2. Avec un cookie, le serveur voudra sans doute une protection contre les requêtes forgées (CSRF). Le web peut envoyer ce qui sera demandé : un en-tête particulier, un jeton lu dans une réponse, etc. Que préférez-vous ?
+3. Comment le web prolonge-t-il la session : une route à appeler après une réponse « pas de session », ou autre chose ?
+
+## 4. Catalogue (`about.json`)
+
+Le catalogue sert à presque tout le builder (WC7, WB3, WB5, WB6, WB7) et à l'écran des services (C11). Voici les informations dont le web a besoin pour **ne rien coder en dur** :
+
+| Information | Pourquoi le web en a besoin | Quand |
 |---|---|---|
-| Choix du transport | Champ `client: "web"` dans le corps de la connexion | `client: "mobile"` |
-| Jeton d'accès | Cookie `area_access` : `HttpOnly`, `SameSite=Lax`, `Path=/api`, `Secure` hors développement | Corps de la réponse, puis en-tête `Authorization: Bearer …` |
-| Jeton de rafraîchissement | Cookie `area_refresh` : `HttpOnly`, `SameSite=Strict`, `Path=/api/auth` | Corps de la réponse, stockage sécurisé du téléphone |
-| Jetons dans le corps de la réponse | **Jamais** (sinon le JavaScript de la page pourrait les lire, ce que le cookie `HttpOnly` doit empêcher) | Oui |
+| Services, avec leurs Actions et REActions (identifiant, nom, description) | Les listes de choix du builder et de l'écran des services | MVP |
+| **Noms et descriptions en français et en anglais** | Le parcours « inscription → création d'une AREA » doit exister en deux langues, et ces noms s'y affichent. Sinon, le web devrait garder sa propre traduction de chaque Action, donc une copie du catalogue | MVP |
+| Pour chaque service : faut-il le connecter (OAuth2) ou non (NASA, Météo) | Afficher ou non « Connecter » et prévenir dans le builder qu'un service n'est pas connecté | MVP |
+| Pour chaque paramètre : nom, libellé (deux langues), obligatoire ou non, type | Construire le formulaire : champ sur une ligne, texte long, nombre, oui/non, liste de valeurs, adresse, durée… | MVP |
+| Pour chaque paramètre : valeur par défaut, valeurs possibles, limites (longueur, minimum, maximum) quand il y en a | Aides de saisie avant l'envoi (le serveur revalide de toute façon) | MVP si disponible, sinon Final |
+| Pour chaque paramètre : peut-il contenir une donnée `{{ … }}` ? | Proposer ou non « Insérer une donnée » (par exemple, sans doute pas pour le dépôt surveillé d'un trigger) | MVP |
+| Pour chaque Action et REAction : les clés publiées, avec leur type et un libellé | Lister les données des nœuds antérieurs (WB7) et la valeur testée par la condition (WB6) | MVP |
+| Les opérateurs de condition, avec un libellé et les types auxquels ils s'appliquent | Ne proposer que les opérateurs valides pour la valeur testée, sans coder la liste dans le web | MVP |
+| Une version du catalogue | Le sujet demande un schéma versionnable ; le web peut ainsi détecter un changement de format | MVP |
 
-Protection contre les requêtes forgées (CSRF), puisque le web s'appuie sur des cookies : le serveur exige l'en-tête `X-AREA-Client: web` sur toute requête qui modifie quelque chose (`POST`, `PUT`, `PATCH`, `DELETE`) authentifiée par cookie. Un formulaire d'un autre site ne peut pas ajouter cet en-tête, et un `fetch` d'un autre site qui l'ajoute déclenche une requête de pré-vérification que le serveur refuse (aucun CORS ouvert, section 9).
+Si une de ces informations n'est pas prévue côté serveur, nous aimerions le savoir tôt : le web devra alors la compléter lui-même, ce que nous voulons éviter.
 
-Comportement attendu du web (WC4, WC6) : sur un `401`, **un seul** rafraîchissement, puis la requête est rejouée ; si le rafraîchissement échoue, retour à la page de connexion, puis à la page demandée une fois connecté.
+## 5. Services de l'utilisateur (C11, Soha)
 
-### 3.2 Routes
+| Écran ou action | Le web a besoin | Cas à distinguer | Quand |
+|---|---|---|---|
+| Liste des services | Pour chaque service : son état pour l'utilisateur (connecté, non connecté, à reconnecter, aucune connexion nécessaire) et, si possible, un nom lisible du compte ou du salon connecté | — | MVP |
+| Bouton « Connecter » | Une adresse vers laquelle envoyer le navigateur (le déroulé avec ticket à usage unique de [SERVICE_SUBSCRIPTION_TASKS.md](../Backend/tasks/SERVICE_SUBSCRIPTION_TASKS.md), tâche C6, nous convient), puis un retour sur une page web (section 8) | Succès ; refus de l'utilisateur chez le fournisseur ; échec | MVP (Discord) |
+| Bouton « Déconnecter » | Une action de déconnexion | — | Final |
 
-| Méthode et route | Corps envoyé | Réponse | Erreurs | Quand | Tâche web |
-|---|---|---|---|---|---|
-| `POST /api/auth/register` | `{ email, username, password, locale }` (`locale` : `fr` ou `en`, langue de l'email de confirmation, L11) | `201 { id, email }` | `400 VALIDATION_ERROR` (`EMAIL_INVALID`, `USERNAME_INVALID`, `PASSWORD_TOO_SHORT`) ; `409 EMAIL_TAKEN`, `409 USERNAME_TAKEN` | MVP | U12 |
-| `POST /api/auth/confirm` | `{ token }` | `204` | `400 TOKEN_INVALID`, `400 TOKEN_EXPIRED` | MVP | U12 |
-| `POST /api/auth/confirm/resend` | `{ email }` | `202`, **toujours** (ne révèle pas si le compte existe) | `400 VALIDATION_ERROR` | MVP | U12 |
-| `POST /api/auth/login` | `{ identifier, password, client }` (`identifier` : email ou nom d'utilisateur) | `200 { user }` (+ cookies pour le web, + jetons pour le mobile) | `401 INVALID_CREDENTIALS` (même code que le compte existe ou non) ; `403 ACCOUNT_NOT_CONFIRMED` | MVP | U12, WC6 |
-| `POST /api/auth/token` | Web : `{ grantType: "refresh_token" }`, jeton lu dans le cookie. Mobile : `{ grantType: "refresh_token", refreshToken }` ou `{ grantType: "authorization_code", code, codeVerifier }` | Web : `204` + nouveaux cookies. Mobile : `200 { accessToken, refreshToken, expiresIn }` | `401 SESSION_EXPIRED`, `401 REFRESH_TOKEN_REUSED` | MVP | WC6 |
-| `POST /api/auth/logout` | — | `204`, cookies effacés, jeton de rafraîchissement révoqué | — | MVP | U12 |
-| `GET /api/me` | — | `200 { id, email, username, locale, hasPassword, identities: [{ provider }] }` | `401 UNAUTHENTICATED` | MVP | WC4 (savoir si l'on est connecté au chargement) |
-| `GET /api/auth/providers` | — | `200 [{ id: "google", name: "Google" }]` | — | MVP | U12 (bouton « Se connecter avec … » sans fournisseur codé en dur) |
-| `GET /api/auth/oidc/{provider}/start?client=web&returnTo=/workflows` | — | `302` vers le fournisseur. `returnTo` : **chemin relatif uniquement** (pas d'URL complète, pour éviter une redirection ouverte) | `404 UNKNOWN_PROVIDER` | MVP (si OIDC au MVP, Q5 de [MVP_SCOPE.md](../management/MVP_SCOPE.md)) | U12 |
-| `GET /api/auth/oidc/{provider}/callback` | Appelée par le fournisseur, jamais par le web | `302` vers la page web `/auth/callback` (section 8) avec `?status=ok&returnTo=…` ou `?error=…`, cookies posés en cas de succès | Codes passés à la page : `OIDC_FAILED`, `ACCOUNT_EXISTS_WITH_EMAIL` (règle de la section 3 d'[ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md)) | MVP | U12 |
-| `PATCH /api/me` | `{ locale }` | `200 { user }` | `400 VALIDATION_ERROR` | Final | L2 (conserver la langue choisie) |
-| `POST /api/me/identities/{provider}` | `{ client: "web", returnTo }` | `200 { authorizationUrl }` (même principe que la connexion d'un service, section 5.2) | `409 IDENTITY_ALREADY_LINKED` | Final | U13 (Soha) |
-| `DELETE /api/me/identities/{provider}` | — | `204` | `409 LAST_LOGIN_METHOD` | Final | U13 (Soha) |
-| `DELETE /api/me` | — | `204`, session terminée | — | Final | U14 |
-
-Le lien de l'email de confirmation pointe vers **la page web** `/confirm?token=…`, qui appelle `POST /api/auth/confirm`. Un lien `GET` qui confirme directement le compte serait déclenché par les antivirus qui ouvrent les liens des emails, et le web ne pourrait pas afficher le résultat dans la langue de l'utilisateur.
-
-## 4. Catalogue : `GET /about.json`
-
-Route publique (sans session), la même pour le web, le mobile et le moteur. Elle sert à WC7, WB3, WB5, WB6, WB7 et C11, et elle remplace toute liste codée en dur côté client. **Quand : MVP.**
-
-```json
-{
-  "version": 1,
-  "operators": [
-    { "id": "equals", "label": { "fr": "est égal à", "en": "equals" }, "types": ["string", "number", "boolean"] },
-    { "id": "contains", "label": { "fr": "contient", "en": "contains" }, "types": ["string"] },
-    { "id": "greater_than", "label": { "fr": "est supérieur à", "en": "is greater than" }, "types": ["number"] },
-    { "id": "less_than", "label": { "fr": "est inférieur à", "en": "is less than" }, "types": ["number"] }
-  ],
-  "services": [
-    {
-      "id": "nasa",
-      "name": { "fr": "NASA", "en": "NASA" },
-      "description": { "fr": "Photo astronomique du jour", "en": "Astronomy picture of the day" },
-      "connection": "none",
-      "actions": [
-        {
-          "id": "nasa_apod_published",
-          "name": { "fr": "Nouvelle photo du jour", "en": "New picture of the day" },
-          "description": { "fr": "…", "en": "…" },
-          "params": [],
-          "publishes": [
-            { "key": "title", "type": "string", "label": { "fr": "Titre", "en": "Title" } },
-            { "key": "media_type", "type": "string", "label": { "fr": "Type de média", "en": "Media type" } }
-          ]
-        }
-      ],
-      "reactions": []
-    },
-    {
-      "id": "discord",
-      "name": { "fr": "Discord", "en": "Discord" },
-      "description": { "fr": "…", "en": "…" },
-      "connection": "oauth2",
-      "actions": [],
-      "reactions": [
-        {
-          "id": "discord_send_message",
-          "name": { "fr": "Envoyer un message", "en": "Send a message" },
-          "description": { "fr": "…", "en": "…" },
-          "params": [
-            {
-              "name": "text",
-              "type": "text",
-              "required": true,
-              "acceptsReferences": true,
-              "label": { "fr": "Message", "en": "Message" },
-              "maxLength": 2000
-            },
-            {
-              "name": "image_url",
-              "type": "url",
-              "required": false,
-              "acceptsReferences": true,
-              "label": { "fr": "Image (facultative)", "en": "Image (optional)" }
-            }
-          ],
-          "publishes": [{ "key": "message_url", "type": "string", "label": { "fr": "Lien du message", "en": "Message link" } }]
-        }
-      ]
-    }
-  ]
-}
-```
-
-Ce dont le web a besoin dans ce format, et pourquoi :
-
-| Champ | Pourquoi le web en a besoin |
-|---|---|
-| `version` | Versionner le schéma du catalogue, comme le demande le sujet |
-| Libellés `{ fr, en }` | Le parcours « inscription → création d'une AREA » doit exister en deux langues. Les noms des services et des Actions s'y affichent ; s'ils n'existent qu'en une langue, le web devrait les traduire lui-même, donc recopier le catalogue |
-| `connection` (`oauth2`, `none`) | Afficher ou non le bouton « Connecter » (C11) et prévenir dans le builder qu'un service n'est pas connecté (WB3) |
-| `params[].type` | Choisir le champ de formulaire : `string` (une ligne), `text` (plusieurs lignes), `number`, `boolean`, `url`, `email`, `enum` (avec `values: [{ value, label }]`), `duration` (en minutes) |
-| `params[].required`, `default`, `maxLength`, `min`, `max` | Aides de saisie et messages avant l'envoi ; le serveur revalide de toute façon |
-| `params[].acceptsReferences` | Proposer ou non « Insérer une donnée » (WB7). Par exemple faux pour le dépôt surveillé d'un trigger |
-| `publishes[]` avec `type` et `label` | Lister les données des nœuds antérieurs (WB7) et la valeur testée par la condition (WB6), avec des opérateurs compatibles avec le type |
-| `operators[]` | Liste fermée des opérateurs de condition, sans la coder dans le web |
-
-## 5. Services de l'utilisateur
-
-### 5.1 Routes
-
-| Méthode et route | Corps envoyé | Réponse | Erreurs | Quand | Tâche web |
-|---|---|---|---|---|---|
-| `GET /api/services` | — | `200 [{ serviceId, status, account, connectedAt }]`. `status` : `connected`, `not_connected`, `reconnect_required` ou `not_required`. `account` : nom lisible du compte ou du salon (par exemple `#annonces`), jamais un jeton | `401` | MVP | C11, WB3 |
-| `POST /api/services/{serviceId}/connect` | `{ client: "web", returnTo: "/services" }` | `200 { authorizationUrl }`, qui contient le ticket à usage unique (C6) | `404 UNKNOWN_SERVICE` ; `400 SERVICE_HAS_NO_CONNECTION` | MVP (Discord) | C11 |
-| `GET /api/services/{serviceId}/callback` | Appelée par le fournisseur, jamais par le web | `302` vers la page web `returnTo` avec `?connected={serviceId}` ou `?error=ACCESS_DENIED&service={serviceId}` | `CONNECTION_FAILED`, `ACCESS_DENIED` passés à la page | MVP | C11 |
-| `DELETE /api/services/{serviceId}` | — | `204` | `404 UNKNOWN_SERVICE` | Final | C11 |
-
-### 5.2 Déroulé de la connexion d'un service depuis le web
-
-1. Le web appelle `POST /api/services/discord/connect` (requête authentifiée par cookie).
-2. Le serveur répond avec `authorizationUrl`, qui contient un ticket à usage unique.
-3. Le web navigue vers cette adresse (`window.location`). L'utilisateur autorise l'accès chez Discord.
-4. Discord renvoie vers `/api/services/discord/callback` ; le serveur chiffre et stocke les jetons (SEC-CRYPTO).
-5. Le serveur redirige vers `/services?connected=discord` ; le web relit `GET /api/services`.
+Question : que deviennent les workflows actifs quand un service est déconnecté ou passe « à reconnecter » ? Le web doit l'afficher (dans la liste des workflows et dans le builder), il a donc besoin de savoir quel état ou quel motif il recevra.
 
 ## 6. Workflows
 
-### 6.1 Format de la définition
+### 6.1 Format d'une définition
 
-Le web envoie et relit ce format. Il reprend les propositions de [PropositionArchi_Soha.md](../architecture/proposals/PropositionArchi_Soha.md) et de [PropositionArchi_Eric.md](../architecture/proposals/PropositionArchi_Eric.md), et doit être figé par l'ADR du moteur (ME1) :
+Le format est une décision du serveur (tâche ME1 : ADR du moteur). Le builder s'adaptera à celui qui sera retenu. Pour pouvoir le construire, il a besoin que ce format permette :
 
-```json
-{
-  "version": 1,
-  "nodes": [
-    { "id": "trigger", "type": "trigger", "component": "nasa_apod_published", "params": {}, "next": "node_1" },
-    {
-      "id": "node_1",
-      "type": "condition",
-      "left": "{{ trigger.media_type }}",
-      "operator": "equals",
-      "right": "image",
-      "onTrue": "node_2",
-      "onFalse": "node_3"
-    },
-    {
-      "id": "node_2",
-      "type": "reaction",
-      "component": "discord_send_message",
-      "params": { "text": "🔭 {{ trigger.title }}", "image_url": "{{ trigger.url }}" },
-      "next": null
-    },
-    {
-      "id": "node_3",
-      "type": "reaction",
-      "component": "discord_send_message",
-      "params": { "text": "🎬 Aujourd'hui c'est une vidéo : {{ trigger.title }} {{ trigger.url }}" },
-      "next": null
-    }
-  ]
-}
-```
-
-| Règle | Pourquoi |
+| Besoin | Pourquoi |
 |---|---|
-| `next`, `onTrue`, `onFalse` valent l'identifiant du nœud suivant, ou `null` | `null` termine la chaîne ; une branche vide est valide ([WORKFLOWS.md](../product/WORKFLOWS.md)) |
-| `component` suffit à identifier le service | Les identifiants du catalogue sont uniques et préfixés par le service |
-| Les identifiants de nœuds sont créés par le web (`trigger`, `node_1`, `node_2`…) et **le serveur ne les renumérote jamais** | Les références `{{ node_3.event_url }}` en dépendent ; renuméroter casserait les paramètres |
-| Les valeurs de `params` sont des **chaînes**, converties par le serveur selon le type déclaré | Un paramètre numérique peut contenir une référence (`"{{ trigger.pr_number }}"`) ; à confirmer dans le contrat des données (DF1) |
-| L'ordre du tableau `nodes` n'a pas de sens | L'ordre d'exécution vient uniquement de `next`, `onTrue` et `onFalse` |
-| Pas de maximum de nœuds | Exigence du sujet |
+| D'identifier chaque nœud par un identifiant **stable**, conservé tel quel d'un enregistrement à l'autre | Les références `{{ node_3.event_url }}` saisies par l'utilisateur en dépendent |
+| De savoir **qui crée ces identifiants** (le web ou le serveur) | Le builder en a besoin dès qu'une réaction est ajoutée, avant tout enregistrement, pour proposer ses clés aux nœuds suivants |
+| De représenter le trigger, la chaîne de réactions, une condition et ses deux branches, une branche vide, et autant de réactions que voulu | C'est ce que le builder édite ([WORKFLOWS.md](../product/WORKFLOWS.md)) |
+| De savoir sous quelle forme envoyer la valeur d'un paramètre, en particulier un nombre qui contient une référence (`{{ trigger.pr_number }}`) | Le builder doit produire exactement ce que le serveur attend |
 
-### 6.2 Routes
+Nous aimerions connaître ce format **dès le début du Sprint 2** (07/12), même provisoire : le modèle côté web (WB2) en dépend. À titre d'information, le prototype du builder utilise le modèle de [poc/frontend/shared/builder/workflow.ts](../../poc/frontend/shared/builder/workflow.ts) ; il sera adapté au format du serveur, pas l'inverse.
 
-| Méthode et route | Corps envoyé | Réponse | Erreurs | Quand | Tâche web |
-|---|---|---|---|---|---|
-| `GET /api/workflows` | — | `200 [{ id, name, enabled, state, pausedReason, triggerComponent, reactionCount, lastRun, updatedAt }]`. `state` : `active`, `inactive` ou `paused` ; `lastRun` : `{ id, status, startedAt }` ou `null` | `401` | MVP | WC8 (Soha) |
-| `POST /api/workflows` | `{ name, definition }` | `201 { workflow }` (forme de la ligne suivante) | `400 VALIDATION_ERROR` (nom vide…) ; `422 WORKFLOW_INVALID` + `details` | MVP | WB8, WB10 |
-| `GET /api/workflows/{id}` | — | `200 { id, name, enabled, state, pausedReason, definition, revision, createdAt, updatedAt }` | `404 WORKFLOW_NOT_FOUND` | MVP | WB2 |
-| `PUT /api/workflows/{id}` | `{ name, definition, revision }` | `200 { workflow }` | `404` ; `409 REVISION_CONFLICT` (modifié ailleurs entre-temps) ; `422 WORKFLOW_INVALID` | MVP (sans `revision`), Final (avec) | WB8, WC9 |
-| `PATCH /api/workflows/{id}` | `{ enabled }` | `200 { workflow }` | `404` ; `409 SERVICE_NOT_CONNECTED` avec `details: [{ serviceId }]` | MVP | WC8 (Soha) |
-| `DELETE /api/workflows/{id}` | — | `204` | `404` | MVP | WC8 (Soha) |
-| `POST /api/workflows/validate` | `{ definition }` | `200 { valid: true }` | `422 WORKFLOW_INVALID` + `details` | Souhaitable au MVP | WB8 (vérifier sans enregistrer) |
+### 6.2 Ce dont les écrans ont besoin
 
-La duplication d'un workflow (WC9) se fait côté web avec `GET` puis `POST` : aucune route n'est nécessaire.
+| Écran ou action | Le web a besoin | Cas à distinguer | Quand |
+|---|---|---|---|
+| Liste des workflows (WC8, Soha) | Pour chaque workflow : nom, actif ou non, état et motif s'il est en pause, et si possible un résumé (trigger, nombre de réactions, dernière exécution) | — | MVP |
+| Activer, désactiver (WC8) | Une action qui change l'état | L'activation est-elle refusée si un service nécessaire n'est pas connecté ? Si oui, lesquels manquent, pour proposer de les connecter | MVP |
+| Supprimer (WC8) | Une action de suppression | — | MVP |
+| Ouvrir dans le builder (WB2) | La définition complète et le nom | Workflow introuvable | MVP |
+| Enregistrer un nouveau workflow, ou une modification (WB8, WB10) | Le résultat de la validation à l'enregistrement | Enregistré ; refusé, avec la liste des problèmes (section 6.3) | MVP |
+| Vérifier sans enregistrer | Si le serveur peut exposer la validation seule, le builder peut signaler les erreurs avant l'enregistrement ; sinon il les montrera à l'enregistrement | — | Souhaitable |
+| Dupliquer (WC9) | Rien de plus : le web relit puis enregistre une copie | — | Final |
+| Modification concurrente (deux onglets) | Savoir si le serveur le détecte, et comment | — | Final |
 
-### 6.3 Un workflow peut-il être activé sans ses services connectés ?
+### 6.3 Erreurs de validation d'un workflow
 
-Proposition : **non**. `PATCH { enabled: true }` répond `409 SERVICE_NOT_CONNECTED` avec la liste des services à connecter, et le web propose de les connecter. Un workflow déjà actif dont un service passe en `reconnect_required` est mis en `paused` avec `pausedReason: "SERVICE_RECONNECT_REQUIRED"` ([SERVICE_SUBSCRIPTION_TASKS.md](../Backend/tasks/SERVICE_SUBSCRIPTION_TASKS.md), section 3).
+Le builder affiche chaque problème **sur le nœud fautif** (WB8). Pour chaque problème, il a besoin :
 
-### 6.4 Codes de validation d'un workflow
+- du nœud concerné, ou de l'indication qu'il s'agit d'un problème global ;
+- du paramètre concerné quand il y en a un ;
+- d'un code qui dit quelle règle n'est pas respectée, pris dans une liste connue à l'avance pour être traduit.
 
-Le builder affiche chaque problème **sur le nœud fautif** (WB8). Il a donc besoin, pour chaque élément de `details`, de `nodeId` (ou de son absence pour un problème global), de `field` quand un paramètre est en cause, et d'un `rule` pris dans cette liste fermée :
+Les cas que nous aimerions pouvoir distinguer, parce qu'ils appellent des messages différents pour l'utilisateur (la liste exacte et les noms des codes restent au serveur) :
 
-| `rule` | Cas |
+| Famille | Cas |
 |---|---|
-| `TRIGGER_MISSING`, `TRIGGER_NOT_FIRST`, `MULTIPLE_TRIGGERS` | Trigger absent, mal placé ou en double |
-| `NO_REACTION` | Aucune réaction |
-| `MULTIPLE_CONDITIONS`, `NESTED_CONDITION` | Plus d'une condition, ou condition dans une branche |
-| `BRANCHES_MERGE`, `CYCLE`, `UNREACHABLE_NODE`, `UNKNOWN_NEXT_NODE`, `DUPLICATE_NODE_ID` | Structure incohérente |
-| `UNKNOWN_COMPONENT`, `WRONG_COMPONENT_KIND` | Composant inconnu, ou Action utilisée comme REAction (et inversement) |
-| `PARAM_REQUIRED`, `PARAM_UNKNOWN`, `PARAM_TYPE`, `PARAM_TOO_LONG` | Paramètre manquant, inconnu ou invalide |
-| `REFERENCE_MALFORMED` | Syntaxe `{{ … }}` incorrecte |
-| `REFERENCE_UNKNOWN_NODE`, `REFERENCE_TO_LATER_NODE`, `REFERENCE_OTHER_BRANCH` | Référence vers un nœud inexistant, postérieur ou d'une autre branche |
-| `REFERENCE_UNKNOWN_KEY` | Clé non déclarée par le nœud visé |
-| `REFERENCE_NOT_ALLOWED` | Référence dans un paramètre où `acceptsReferences` est faux |
-| `OPERATOR_UNKNOWN`, `OPERATOR_TYPE` | Opérateur hors de la liste, ou incompatible avec le type testé |
+| Structure | Trigger absent ou en double ; aucune réaction ; plus d'une condition ; condition dans une branche ; structure incohérente (nœud inconnu, cycle, branches qui se rejoignent) |
+| Composants | Composant inconnu ; Action utilisée comme REAction ou l'inverse |
+| Paramètres | Paramètre obligatoire manquant ; valeur invalide pour son type ; valeur trop longue |
+| Données `{{ … }}` | Syntaxe incorrecte ; nœud inexistant ; nœud placé après ou dans l'autre branche ; clé non publiée par ce nœud ; donnée insérée dans un paramètre qui n'en accepte pas |
+| Condition | Opérateur inconnu ; opérateur incompatible avec la valeur testée |
 
-## 7. Historique des exécutions
+## 7. Historique des exécutions (WC10, Soha)
 
-Nécessaire au **Final** pour le web (WC10, Soha) mais **dès le MVP pour le mobile** (M11, Hilal) : ces routes sont donc à prévoir au MVP de toute façon.
+Le web en a besoin au **Final** ; le mobile en a besoin dès le **MVP** (M11 de [MOBILE_CLIENT_TASKS.md](tasks/MOBILE_CLIENT_TASKS.md)).
 
-| Méthode et route | Réponse | Erreurs | Quand | Tâche web |
-|---|---|---|---|---|
-| `GET /api/workflows/{id}/runs?limit=20&cursor=…` | `200 { items: [{ id, status, startedAt, finishedAt }], nextCursor }`. `status` : `running`, `succeeded`, `failed` | `404` | MVP (mobile), Final (web) | WC10 |
-| `GET /api/runs/{runId}` | `200 { id, workflowId, status, startedAt, finishedAt, error, steps }` | `404 RUN_NOT_FOUND` | MVP (mobile), Final (web) | WC10 |
+| Écran | Le web a besoin |
+|---|---|
+| Liste des exécutions d'un workflow | Date de début et de fin, résultat (en cours, réussie, échouée), et une façon d'obtenir les plus anciennes si la liste est longue |
+| Détail d'une exécution | Pour chaque nœud : atteint ou non, réussi ou échoué, branche suivie pour la condition, données publiées, et en cas d'échec un code d'erreur traduisible (par exemple donnée manquante, avec le nom de la clé ; erreur du service ; service à reconnecter ; délai dépassé) |
 
-Chaque élément de `steps` : `{ nodeId, component, status, startedAt, finishedAt, outputs, branch, error }`.
-
-- `status` : `succeeded`, `failed` ou `not_reached` (nœud jamais atteint, par exemple sur l'autre branche ou après une erreur).
-- `outputs` : les clés publiées par l'étape, et elles seules (aucun jeton).
-- `branch` : `true` ou `false` pour la condition, `null` sinon.
-- `error` : `{ code, key, message }`, avec `code` parmi `MISSING_KEY` (et `key` renseignée), `SERVICE_ERROR`, `SERVICE_RECONNECT_REQUIRED`, `TIMEOUT`, `INVALID_PARAM`.
+Aucun jeton ni secret ne doit apparaître dans ces données, puisque le web les affiche.
 
 ## 8. Pages web vers lesquelles le serveur redirige
 
-Le serveur construit ces adresses à partir de sa configuration `WEB_URL` (section 9). Le web s'engage à garder ces chemins stables :
+Ces pages appartiennent au web : nous gardons leurs chemins stables et le serveur peut s'y référer.
 
-| Chemin web | Utilisé par | Paramètres |
+| Chemin web | Utilisé pour | Ce que la page sait lire (à ajuster selon ce que le serveur renvoie) |
 |---|---|---|
-| `/confirm` | Lien de l'email de confirmation | `token` |
-| `/auth/callback` | Retour de la connexion OIDC | `status=ok&returnTo=…`, ou `error=…` |
-| `/services` (ou le `returnTo` envoyé) | Retour de la connexion d'un service | `connected=…`, ou `error=…&service=…` |
-| `/settings` (ou le `returnTo` envoyé) | Retour de la liaison d'une identité (Final) | `linked=…`, ou `error=…` |
+| `/confirm` | Le lien de l'email de confirmation | Le jeton de confirmation |
+| `/auth/callback` | Le retour d'une connexion OIDC | Succès, ou code d'erreur ; page à rouvrir ensuite |
+| `/services` | Le retour de la connexion d'un service | Service connecté, ou code d'erreur |
+| `/settings` | Le retour de la liaison d'un fournisseur au compte | Fournisseur lié, ou code d'erreur |
 
-Le serveur n'accepte en `returnTo` qu'un chemin relatif commençant par `/`, jamais une adresse complète.
+Pour la confirmation du compte, nous préférerions que le lien de l'email ouvre la page web `/confirm`, qui appelle ensuite le serveur : la page peut afficher le résultat dans la langue de l'utilisateur. Si le serveur préfère confirmer directement sur son propre lien, nous avons seulement besoin d'être redirigés vers une page web avec le résultat.
 
-## 9. Déploiement et configuration
+Questions : comment le serveur connaîtra-t-il l'adresse du web pour construire ces liens (variable d'environnement, autre) ? Faut-il que le web lui transmette la page où revenir après une connexion ?
 
-| Besoin | Proposition |
-|---|---|
-| Même origine pour le web et l'API | Le conteneur `web` (nginx) sert les fichiers statiques et transmet `/api/`, `/about.json` et `/docs` au conteneur `server`, comme dans le PoC ([poc/frontend/shared/nginx.conf](../../poc/frontend/shared/nginx.conf)). Le navigateur ne parle qu'à une seule origine : **aucun CORS à ouvrir** côté serveur, et la CSP du web peut garder `connect-src 'self'` |
-| Le mobile | Appelle directement le port exposé du serveur (adresse configurable) : il n'est pas concerné par le proxy ni par CORS |
-| Port du serveur | Fixe et documenté (par exemple `8080`) |
-| `WEB_URL` | Variable d'environnement du serveur (par exemple `http://localhost:8081`), pour l'email de confirmation et les redirections de la section 8 |
-| Adresses de retour déclarées chez les fournisseurs | `${WEB_URL}/api/auth/oidc/google/callback` et `${WEB_URL}/api/services/{serviceId}/callback` : elles passent par l'origine du web, donc les cookies sont posés au bon endroit |
-| En-têtes du proxy | Le serveur fait confiance à `X-Forwarded-Proto` et `X-Forwarded-For` venant du conteneur `web`, pour savoir s'il doit poser des cookies `Secure` et pour journaliser la bonne adresse |
-| Développement local du web | Le serveur de développement Vite fait le même proxy vers le serveur réel ou vers le serveur factice Prism |
+## 9. Déploiement
 
-## 10. Calendrier : ce qu'il faut et quand
+Côté web (tâche D4, issue #112), nous prévoyons que le conteneur `web` (nginx) serve les fichiers statiques **et transmette au serveur les requêtes de l'API**, comme dans le PoC ([poc/frontend/shared/nginx.conf](../../poc/frontend/shared/nginx.conf)). Le navigateur ne parle alors qu'à une seule adresse : le web n'a pas besoin que le serveur ouvre CORS, et sa politique de sécurité (CSP) reste stricte.
 
-| Besoin côté serveur | Débloque côté web | Il faut l'avoir | Responsable prévu |
-|---|---|---|---|
-| OpenAPI exportée et servie, avec exemples (#107, #165) | WC3 (client généré), serveur factice, tout le reste | **Début du Sprint 2 (07/12)**, même incomplète | Eric |
-| Format d'erreur unique (section 2.1) | Gestion commune des erreurs (WC3) | Début du Sprint 2 | Eric |
-| Schéma de `about.json` (section 4) | WC7, WB3, WB5, WB6, WB7 (Soha et Florent) | Début du Sprint 2 (le schéma), Sprint 3 (le contenu réel) | Ana, Hilal (CX-2) |
-| Inscription, confirmation, connexion, session, `GET /api/me` | U12, WC4, WC6 | Milieu du Sprint 2 | Eric, Ana (U4 à U8) |
-| OIDC Google | Bouton « Se connecter avec Google » | Fin du Sprint 2 | Eric (U9 à U11) |
-| Format de la définition (section 6.1) figé dans l'ADR du moteur | WB2 (modèle côté web) | **Début du Sprint 2** | Eric, Ana (ME1, ME2) |
-| Enregistrement et validation des workflows, codes de la section 6.4 | WB8, WB10 | Début du Sprint 3 (14/12) | Eric (ME3 à ME5) |
-| Liste, activation, suppression des workflows | WC8 | Sprint 3 | Ana |
-| Services : liste, connexion Discord | C11 | Sprint 3 | Ana, Eric (C5 à C9) |
-| Historique des exécutions | WC10 (Final), M11 (mobile, MVP) | Sprint 3 | Ana (ME7) |
+Pour cela, il nous faut savoir :
 
-Tant qu'une route n'existe pas, le web travaille contre le serveur factice généré depuis l'OpenAPI : ce qui compte pour démarrer, c'est que **la route soit décrite**, pas qu'elle soit implémentée.
+1. Le nom du service et le port du serveur dans Docker Compose.
+2. Les chemins de l'API à transmettre au serveur (tout ce qui commence par un préfixe commun, `about.json`, l'interface OpenAPI…).
+3. Si cette organisation pose un problème côté serveur, par exemple pour les adresses de retour déclarées chez Google ou Discord, ou pour les cookies.
 
-## 11. Questions à trancher avec Eric et Ana
+## 10. Quand en avons-nous besoin
 
-| # | Question | Proposition de l'équipe web |
+Pour tenir le plan web ([WEB_CLIENT.md](tasks/WEB_CLIENT.md)), voici quand chaque élément nous débloque. Il suffit qu'il soit **décrit dans l'OpenAPI** pour que nous commencions avec un serveur factice ; l'implémentation réelle peut arriver plus tard.
+
+| Élément | Débloque côté web | Idéalement décrit |
 |---|---|---|
-| 1 | Cookies `HttpOnly` pour le web et jetons dans le corps pour le mobile, choisis par le champ `client` | Oui (section 3.1) |
-| 2 | En-tête `X-AREA-Client: web` exigé sur les requêtes qui modifient quelque chose | Oui, contre les requêtes forgées |
-| 3 | Libellés du catalogue en `{ fr, en }` | Oui, sinon le web devrait recopier le catalogue pour le traduire |
-| 4 | Valeurs de `params` toujours en chaînes | Oui, à confirmer dans DF1 |
-| 5 | Activer un workflow dont un service n'est pas connecté | Refusé avec `409 SERVICE_NOT_CONNECTED` (section 6.3) |
-| 6 | Déconnecter un service utilisé par des workflows actifs | Accepté ; les workflows concernés passent en `paused` avec `pausedReason: "SERVICE_DISCONNECTED"` |
-| 7 | `revision` pour détecter une modification concurrente | Au Final seulement |
-| 8 | Route `POST /api/workflows/validate` | Souhaitable au MVP ; sinon le builder ne voit les erreurs qu'à l'enregistrement |
-| 9 | Préfixe `/api`, proxy par le conteneur `web`, variable `WEB_URL` | Oui (section 9) |
-| 10 | Exemples dans l'OpenAPI pour le serveur factice Prism | Oui, sur chaque réponse |
+| Une première OpenAPI, même partielle, et la forme des erreurs | Le client généré et la gestion des erreurs (WC3) | Début du Sprint 2 (07/12) |
+| Le format d'une définition de workflow | Le modèle du builder (WB2) | Début du Sprint 2 |
+| La forme du catalogue | Le catalogue et les formulaires du builder (WC7, WB3, WB5, WB6, WB7) | Début du Sprint 2 |
+| Inscription, confirmation, connexion, session | Les écrans de compte et la navigation (U12, WC4, WC6) | Milieu du Sprint 2 |
+| Enregistrement et validation d'un workflow | L'enregistrement depuis le builder (WB8, WB10) | Fin du Sprint 2 |
+| Liste, activation et suppression des workflows ; services de l'utilisateur | Le tableau de bord et l'écran des services (WC8, C11) | Début du Sprint 3 (14/12) |
+| Historique des exécutions | WC10 | Final pour le web |
+
+Si ces dates ne sont pas réalistes côté serveur, dites-le-nous : nous réorganiserons l'ordre des tâches web.
+
+## 11. Récapitulatif des questions
+
+| # | Question | Section |
+|---|---|---|
+| 1 | Comment le web reçoit-il sa session sans que le JavaScript puisse lire les jetons ? | 3.2 |
+| 2 | Quelle protection contre les requêtes forgées le web doit-il respecter ? | 3.2 |
+| 3 | Comment le web prolonge-t-il une session expirée ? | 3.2 |
+| 4 | Le catalogue peut-il contenir les noms en français et en anglais, et les informations de paramètres listées ? | 4 |
+| 5 | Que deviennent les workflows quand un service est déconnecté ou à reconnecter ? | 5 |
+| 6 | Qui crée les identifiants des nœuds, et sous quelle forme envoyer les valeurs des paramètres ? | 6.1 |
+| 7 | L'activation d'un workflow est-elle refusée si un service manque ? | 6.2 |
+| 8 | La validation peut-elle être appelée sans enregistrer ? | 6.2 |
+| 9 | Comment le serveur construit-il les liens vers les pages web ? | 8 |
+| 10 | Nom, port et chemins du serveur pour le proxy du conteneur `web` | 9 |
 
 ## 12. Organisation de l'équipe web
 
-Florent et Soha suivent les mêmes règles pour que leurs parties s'assemblent sans se marcher dessus.
+Cette partie ne concerne que Florent et Soha.
 
-### 12.1 Qui consomme quoi
+### 12.1 Qui utilise quoi
 
-| Groupe de routes | Florent | Soha |
+| Besoin | Florent | Soha |
 |---|---|---|
-| Client généré, gestion commune des erreurs, proxy (WC3, D4) | ✔ | |
+| Client généré, gestion commune des erreurs, conteneur web (WC3, D4) | ✔ | |
 | Inscription, confirmation, connexion, OIDC, session (U12, WC6) | ✔ | |
-| Navigation et routes protégées, `GET /api/me` (WC4) | | ✔ |
-| Catalogue `about.json` (WC7) | | ✔ |
+| Navigation et pages protégées (WC4) | | ✔ |
+| Catalogue (WC7) | | ✔ |
 | Services de l'utilisateur (C11) | | ✔ |
-| Définition et enregistrement d'un workflow (WB2, WB4, WB7, WB10) | ✔ | |
-| Trigger, réaction, condition, erreurs de validation (WB3, WB5, WB6, WB8) | | ✔ |
-| Liste, activation, suppression des workflows (WC8) | | ✔ |
+| Modèle, structure et enregistrement d'un workflow, mapping des données (WB2, WB4, WB7, WB10) | ✔ | |
+| Trigger, réactions, condition, erreurs de validation (WB3, WB5, WB6, WB8) | | ✔ |
+| Liste, activation et suppression des workflows (WC8) | | ✔ |
 | Historique (WC10), paramètres du compte (U13) | | ✔ |
 
 ### 12.2 Règles communes dans le code web
 
 | Règle | Détail |
 |---|---|
-| Un seul point d'accès à l'API | Un module `api/` qui enveloppe le client généré ; aucun `fetch` ailleurs dans le code |
-| Un seul endroit pour la traduction des codes | Les messages des codes d'erreur et des `rule` de validation sont dans les fichiers de traduction (`errors.*`, `validation.*`) ; un code inconnu affiche un message générique et ne fait pas planter la page |
-| Aucune donnée du catalogue dans le code | Les tests utilisent un `about.json` d'exemple, rangé dans les fixtures de test |
-| Pages et chemins stables | Ceux de la section 8 ne changent pas sans prévenir l'équipe serveur |
-| Changement de contrat | Quand l'OpenAPI change, celui ou celle qui régénère le client corrige les erreurs de compilation dans toute l'application, pas seulement dans sa partie |
+| Un seul point d'accès à l'API | Un module `api/` enveloppe le client généré ; aucun appel réseau ailleurs |
+| Traductions des codes au même endroit | Les messages de tous les codes d'erreur et de validation sont dans les fichiers de traduction ; un code inconnu affiche un message générique sans casser la page |
+| Pas de catalogue dans le code | Les tests utilisent un catalogue d'exemple rangé avec les tests |
+| Chemins des pages stables | Ceux de la section 8 ne changent pas sans prévenir l'équipe serveur |
+| Changement de l'OpenAPI | Celui ou celle qui régénère le client corrige les erreurs de compilation dans tout le web |
 | Relecture croisée | Chaque PR web est relue par l'autre membre de l'équipe web (#168) |

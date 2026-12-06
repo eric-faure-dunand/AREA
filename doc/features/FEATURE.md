@@ -177,13 +177,13 @@ Total des features et transverses : **119 points d'effort**. L'écart entre memb
 | Feature | Critères observables au MVP | Points |
 |---|---|---|
 | ENG-ADR | c1 à c4 (ADR committés, datés, avec statut) | 1 |
-| SEC-CRYPTO | c1, c2, c3 (dump avant, jetons chiffrés, clé hors dépôt) | 2 |
 | SYS-BACKUP | c1 à c4 (sauvegarde, restauration, perte maximale) | 2 |
-| AI-NODE | c1, c2, c3, c8 (abstraction, déterministe, clés déclarées) | progrès |
+| AI-NODE | c1, c2, c3, c8 (abstraction, déterministe, clés déclarées) | 3 |
+| SEC-CRYPTO | c1 (dump avant) et conception ; feature de secours si AI-NODE est en retard | progrès |
 | ENG-RETRY | c1, c2, c6 (reprises bornées sans broker, configuration) | progrès |
 | AI-EVAL | Conception validée (AE-1) | progrès |
 
-Total observable : au moins **5 points** (ENG-ADR, SEC-CRYPTO, SYS-BACKUP) pour 4 requis.
+Total engagé : **6 points** (ENG-ADR, SYS-BACKUP, AI-NODE) pour 4 requis. Décision, justification et plan de secours : [MVP_FEATURES.md](MVP_FEATURES.md) (#142). Les critères précis sont choisis dans #143.
 
 ## 7. Risques
 

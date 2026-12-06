@@ -116,17 +116,20 @@ Chaque membre conserve aussi sa part de la base commune (serveur, web, mobile). 
 
 ## 6. Objectif au MVP (Milestone 2)
 
-Le sujet demande un progrès observable sur au moins **un tiers des points**, soit **4 points sur 12**.
+Le sujet demande un progrès observable sur au moins **un tiers des points**, soit **4 points sur 12**, réparti sur plusieurs features.
 
-| Feature | Étape visée au MVP | Points visés |
+La décision est détaillée dans [MVP_FEATURES.md](MVP_FEATURES.md) (#142) :
+
+| Feature | Au MVP | Points comptés |
 |---|---|---|
-| ENG-ADR | 3 ADR commités dont le moteur de workflow | 1 |
-| SEC-CRYPTO | Jetons chiffrés en base, clé hors dépôt, note de preuve | 2 |
-| SYS-BACKUP | Script de sauvegarde et de restauration fonctionnel | 2 |
-| AI-NODE | Abstraction et implémentation déterministe fonctionnelles dans un workflow | progrès observable |
-| ENG-RETRY, AI-EVAL | Conception validée, premier prototype | progrès observable |
+| ENG-ADR | **Engagée** : 3 ADR commités dont le moteur de workflow | 1 |
+| SYS-BACKUP | **Engagée** : sauvegarde planifiée et restauration en une commande | 2 |
+| AI-NODE | **Engagée** : abstraction et implémentation déterministe dans un workflow | 3 |
+| SEC-CRYPTO | Progrès sans engagement (inventaire, conception) ; **feature de secours** si AI-NODE est en retard | — |
+| ENG-RETRY | Progrès sans engagement (modèle de reprise, premières reprises) | — |
+| AI-EVAL | Progrès sans engagement (cas d'usage et métrique) ; exige AI-NODE | — |
 
-Cible : au moins 5 points entièrement observables (marge sur les 4 requis), plus un progrès démontrable sur les features restantes.
+Cible : **6 points** engagés sur 3 features, pour 4 requis. Si AI-NODE est en retard à la revue de fin de Sprint 2, SEC-CRYPTO prend sa place (5 points) ; si ce secours ne tient pas, le local manager est prévenu.
 
 ## 7. Règles de gestion de la sélection
 

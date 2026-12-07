@@ -58,7 +58,7 @@ Toute combinaison de ces tableaux est un workflow possible, dans la limite des r
 
 ## 4. Règles d'assemblage
 
-Le serveur vérifie ces règles **à l'enregistrement** : un workflow qui ne les respecte pas est refusé avec un message qui indique le nœud fautif. Les règles reprennent les propositions de [PropositionArchi_Soha.md](archi/PropositionArchi_Soha.md#41-modèle-de-workflow).
+Le serveur vérifie ces règles **à l'enregistrement** : un workflow qui ne les respecte pas est refusé avec un message qui indique le nœud fautif. Les règles reprennent les propositions de [PropositionArchi_Soha.md](../architecture/proposals/PropositionArchi_Soha.md#41-modèle-de-workflow).
 
 | Point | Règle retenue |
 |---|---|
@@ -87,32 +87,86 @@ Les scénarios suivants **ne sont pas fournis par la plateforme** : l'équipe le
 
 ### 6.1 MVP : « Photo de l'espace du jour »
 
+Cette section est la **spécification du workflow du MVP** ([#117](https://github.com/eric-faure-dunand/AREA/issues/117)). Les autres sub-issues de [#100](https://github.com/eric-faure-dunand/AREA/issues/100) s'appuient sur elle. Les identifiants et les clés viennent de [ACTIONS_REACTIONS.md](ACTIONS_REACTIONS.md).
+
 **Gain pour l'utilisateur :** chaque jour, il reçoit la photo astronomique de la NASA dans son salon Discord, sans aller sur le site. Quand la NASA publie une vidéo à la place d'une photo, il reçoit le lien au lieu d'une image cassée.
 
 **Pourquoi ce scénario pour le MVP :** il n'utilise que deux connecteurs parmi les plus simples (NASA, avec une clé d'API côté serveur, et Discord, dont l'envoi passe par un webhook autorisé en OAuth2). Le MVP démontre ainsi le moteur (trigger, condition, deux branches, données entre nœuds) sans dépendre des validations Google ou Instagram.
 
 ```text
-[trigger] NASA : nouvelle photo du jour
+[trigger] NASA : nouvelle photo du jour (nasa_apod_published)
     │
 [node_1] condition : {{ trigger.media_type }} equals "image"
-    ├── oui → [node_2] Discord : envoyer un message avec image
-    └── non → [node_3] Discord : envoyer un message
+    ├── oui → [node_2] Discord : envoyer un message avec l'image (discord_send_message)
+    └── non → [node_3] Discord : envoyer un message avec le lien (discord_send_message)
 ```
 
-| Nœud | Type | Brique | Paramètres saisis par l'utilisateur |
-|---|---|---|---|
-| `trigger` | trigger | NASA · nouvelle photo du jour | — |
-| `node_1` | condition | — | `{{ trigger.media_type }}` `equals` `"image"` |
-| `node_2` | reaction | Discord · envoyer un message | texte : `🔭 {{ trigger.title }}` ; image : `{{ trigger.url }}` |
-| `node_3` | reaction | Discord · envoyer un message | texte : `🎬 Aujourd'hui c'est une vidéo : {{ trigger.title }} {{ trigger.url }}` |
+#### Action qui déclenche le workflow
 
-**Ce que le MVP démontre :** 1 trigger, 2 reactions, 1 condition à deux branches, et la substitution de données (`{{ trigger.title }}`, `{{ trigger.url }}`).
+| Élément | Spécification |
+|---|---|
+| Service | **NASA**, Astronomy Picture of the Day (APOD) |
+| Action | `nasa_apod_published` : une nouvelle photo (ou vidéo) du jour est publiée |
+| Accès | Clé d'API NASA côté serveur, en variable d'environnement ; aucune connexion de l'utilisateur à la NASA |
+| Détection | Le hook interroge l'API APOD périodiquement ; l'intervalle est fixé par l'ADR des hooks (H1 de [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md)) |
+| Identité d'une occurrence | La `date` de l'APOD : **un seul run par date**. Un APOD déjà traité n'en relance pas un second |
+| Déclenchement à l'activation | Quand l'utilisateur active le workflow, un run est lancé tout de suite avec l'APOD du jour, s'il n'a pas déjà été traité pour ce workflow ; ensuite, un run à chaque nouvel APOD |
+| Clés publiées | `title`, `media_type`, `url`, `explanation`, `date` |
+
+#### Condition
+
+| Élément | Spécification |
+|---|---|
+| Nœud | `node_1`, de type condition |
+| Règle | `{{ trigger.media_type }}` `equals` `"image"` |
+| Branche « oui » | `media_type` vaut exactement `image` → `node_2` |
+| Branche « non » | Toute autre valeur (`video`, ou une autre valeur renvoyée par l'API) → `node_3` |
+
+La branche « non » couvre volontairement tout ce qui n'est pas une image : seul ce qui est sûrement une image est envoyé comme image.
+
+#### REActions
+
+| Nœud | Branche | Service | REAction | Paramètres |
+|---|---|---|---|---|
+| `node_2` | oui | **Discord** | `discord_send_message` | Salon : celui choisi par l'utilisateur à la connexion de Discord ; texte : `🔭 {{ trigger.title }}` ; image : `{{ trigger.url }}` |
+| `node_3` | non | **Discord** | `discord_send_message` | Salon : le même ; texte : `🎬 Aujourd'hui c'est une vidéo : {{ trigger.title }} {{ trigger.url }}` |
+
+Le salon est celui que l'utilisateur choisit en autorisant le webhook Discord (OAuth2 `webhook.incoming`, tâche C9 de [SERVICE_SUBSCRIPTION_TASKS.md](../Backend/tasks/SERVICE_SUBSCRIPTION_TASKS.md)). Les deux REActions l'utilisent.
+
+#### Conditions préalables
+
+- L'utilisateur est **authentifié** : le workflow lui appartient ([#121](https://github.com/eric-faure-dunand/AREA/issues/121)).
+- L'utilisateur a **connecté Discord** et choisi un salon ; la NASA ne demande aucune connexion.
+- Le workflow est **enregistré** en passant par la validation à l'enregistrement (section 4), puis **activé**.
+
+#### Échecs
+
+Le workflow suit les règles générales de la section 4 :
+
+| Cas | Comportement |
+|---|---|
+| Une clé utilisée est absente dans la réponse de la NASA (par exemple pas d'`url`) | L'étape concernée échoue avec le nom de la clé manquante ; le run s'arrête ; l'erreur est visible dans l'historique |
+| L'API NASA ne répond pas ou renvoie une erreur | Aucun run n'est créé pour cette vérification ; le hook réessaie à la vérification suivante |
+| Discord refuse ou ne répond pas (webhook supprimé, panne) | L'étape Discord échoue ; le run s'arrête ; l'erreur est visible dans l'historique. **Pas de reprise automatique au MVP** : les reprises relèvent de la feature ENG-RETRY |
+
+#### Ce que le MVP démontre
+
+| Exigence du sujet | Où elle est démontrée |
+|---|---|
+| 1 trigger | `nasa_apod_published` |
+| Au moins 2 reactions | `node_2` et `node_3` (une par branche) |
+| 1 condition | `node_1`, avec ses deux branches |
+| Données entre nœuds | `{{ trigger.title }}` et `{{ trigger.url }}` dans les messages Discord |
+| Exécution sans client ouvert | Le hook détecte le nouvel APOD et lance le run côté serveur |
+| Pas de double traitement | Un même APOD (même `date`) ne crée qu'un run |
+
+**Démonstration :** une image et une vidéo doivent toutes deux être montrées. Comme le type du jour ne se choisit pas, le test et la démonstration utilisent un **APOD simulé** (service NASA simulé, tâche CX-4 de [CONNECTOR.md](../Backend/tasks/CONNECTOR.md)) pour la branche qui n'est pas celle du jour.
 
 ### 6.2 Final : « Review demandée »
 
 **Gain pour l'utilisateur :** quand on lui demande une review sur GitHub, le développeur n'a plus à surveiller ses notifications ni à organiser son temps à la main. Une review urgente (PR vers la branche de production) est signalée partout et bloquée dans son agenda ; une review normale lui envoie simplement un message.
 
-**Pourquoi ce scénario :** il répond au besoin réel de l'équipe, qui travaille avec des PR relues obligatoirement (voir [HOWTOCONTRIBUTE.md](HOWTOCONTRIBUTE.md)). La démonstration se fait sur le dépôt du projet, avec de vraies PR.
+**Pourquoi ce scénario :** il répond au besoin réel de l'équipe, qui travaille avec des PR relues obligatoirement (voir [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md)). La démonstration se fait sur le dépôt du projet, avec de vraies PR.
 
 ```text
 [trigger] GitHub : review demandée

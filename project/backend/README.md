@@ -34,11 +34,11 @@ Avec Node.js 22 et npm, depuis `project/backend` :
 | Compiler | `npm run build` |
 | Lancer le serveur | `npm start` (après `npm run build`) |
 | Lancer les tests unitaires et fonctionnels | `npm test` |
-| Tester le conteneur (Docker et curl requis) | `./scripts/testContainer.sh` |
+| Tester le conteneur (Docker et curl requis) | `./test/testContainer.sh` |
 
-`npm test` compile le projet et lance les fichiers `*.spec.ts` avec le lanceur de tests intégré à Node.js (`node:test`). Jest ne peut pas charger NestJS 12 sur Node.js 22 ([BACKEND_POC.md](../../doc/Backend/selection/BACKEND_POC.md)).
+`npm test` compile le projet et lance les fichiers `test/**/*.spec.ts` avec le lanceur de tests intégré à Node.js (`node:test`). Jest ne peut pas charger NestJS 12 sur Node.js 22 ([BACKEND_POC.md](../../doc/Backend/selection/BACKEND_POC.md)).
 
-`scripts/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
+`test/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
 
 ## Organisation
 
@@ -48,6 +48,12 @@ src/
 ├── listenPort.ts        Calcul du port d'écoute à partir de PORT
 ├── app.module.ts        Module racine
 └── health/              Module « santé » : GET /health
+test/
+├── listenPort.spec.ts   Tests unitaires du calcul du port
+├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+└── testContainer.sh     Test fonctionnel du conteneur
 ```
 
-Les conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, tests `.spec.ts` à côté du fichier testé, commentaires en français.
+Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
+
+Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.

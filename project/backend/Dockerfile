@@ -22,4 +22,4 @@ COPY --from=build /app/dist ./dist
 # Utilisateur non-root fourni par l'image officielle ; les fichiers copiés  appartiennent à root, le processus ne peut donc pas modifier son code.
 USER node
 EXPOSE 3000
-CMD ["node", "dist/main.js"]
+CMD ["node", "dist/src/main.js"]

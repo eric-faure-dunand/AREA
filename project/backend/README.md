@@ -1,0 +1,59 @@
+# Serveur AREA
+
+Serveur d'application d'AREA : Node.js 22, TypeScript et NestJS (choix justifié dans [BACKEND_SELECTION.md](../../doc/Backend/selection/BACKEND_SELECTION.md)).
+
+Pour l'instant, c'est un squelette. Il ne contient que la route `GET /health`, qui montre que le serveur répond : `200 {"status":"ok"}`.
+
+## Conteneur
+
+L'image se construit depuis ce dossier, sans étape manuelle ([Dockerfile](Dockerfile)) :
+
+```bash
+docker build -t area-backend project/backend
+docker run --rm -p 3000:3000 area-backend
+curl localhost:3000/health
+```
+
+| Élément | Valeur |
+|---|---|
+| Image de base | `node:22-alpine` (image officielle) |
+| Construction | En deux étapes : compilation TypeScript, puis image d'exécution avec les seules dépendances de production |
+| Utilisateur | `node` (non-root) |
+| Port | `3000` par défaut, remplacé par la variable d'environnement `PORT` |
+| Arrêt | `docker stop` arrête le serveur proprement (SIGTERM géré, code de sortie 0) |
+
+Aucun secret n'est copié dans l'image : la configuration passe par les variables d'environnement au lancement.
+
+## Développement local
+
+Avec Node.js 22 et npm, depuis `project/backend` :
+
+| Action | Commande |
+|---|---|
+| Installer les dépendances | `npm ci` |
+| Compiler | `npm run build` |
+| Lancer le serveur | `npm start` (après `npm run build`) |
+| Lancer les tests unitaires et fonctionnels | `npm test` |
+| Tester le conteneur (Docker et curl requis) | `./test/testContainer.sh` |
+
+`npm test` compile le projet et lance les fichiers `test/**/*.spec.ts` avec le lanceur de tests intégré à Node.js (`node:test`). Jest ne peut pas charger NestJS 12 sur Node.js 22 ([BACKEND_POC.md](../../doc/Backend/selection/BACKEND_POC.md)).
+
+`test/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
+
+## Organisation
+
+```text
+src/
+├── main.ts              Démarrage du serveur (port, arrêt propre)
+├── listenPort.ts        Calcul du port d'écoute à partir de PORT
+├── app.module.ts        Module racine
+└── health/              Module « santé » : GET /health
+test/
+├── listenPort.spec.ts   Tests unitaires du calcul du port
+├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+└── testContainer.sh     Test fonctionnel du conteneur
+```
+
+Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
+
+Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.

@@ -1,179 +1,143 @@
-# Benchmark : pourquoi chaque technologie a été choisie
+# Périmètre attendu au MVP : réponses du local manager
 
-Ce document résume, pour chaque brique du projet, **les candidats comparés, la comparaison effectuée et la raison du choix**. Il ne remplace pas les documents de sélection : il les synthétise et renvoie à leurs preuves. Les alternatives écartées le sont **pour ce projet** (équipe, sujet, délais), pas déclarées mauvaises en général.
+## 1. Objectif
 
-## 1. Synthèse
+Savoir quelles sub-issues marquées « si présent au MVP » sont à faire.
 
-| Brique | Choix | Statut | Base de la décision | Document détaillé |
-|---|---|---|---|---|
-| Serveur d'application | **Node.js + TypeScript + NestJS** | Retenu | PoC comparatif de 3 candidats | [BACKEND_SELECTION.md](backend/selection/BACKEND_SELECTION.md) |
-| Persistance | **PostgreSQL 16** | Retenu, avec une réserve sur MongoDB | PoC sur PostgreSQL et SQLite ; MongoDB non mesuré | [PERSISTENCE_SELECTION.md](backend/selection/PERSISTENCE_SELECTION.md) |
-| Client web | **React + TypeScript + Vite** | Retenu par l'équipe | Arguments documentés ; PoC W1 à W8 encore à jouer | [FRONTEND_CANDIDATES.md](frontend/selection/FRONTEND_CANDIDATES.md) |
-| Client mobile (Android) | — | **À trancher** | Grille prête, PoC M1 à M8 à jouer | [FRONTEND_CANDIDATES.md](frontend/selection/FRONTEND_CANDIDATES.md#5-grille-de-critères--client-mobile) |
-| Méthode de gestion de projet | **Scrum**, sprints d'une semaine | Retenue | Comparaison de 4 méthodes | [METHOD.md](management/METHOD.md) |
-| Suivi des tâches | **GitHub Projects** | Retenu | Comparaison de 5 outils | [TOOLS.md](management/TOOLS.md) |
-| Communication | **Discord** | Retenu | Comparaison de 4 outils | [TOOLS.md](management/TOOLS.md#communication--discord) |
-| Lancement | **Docker Compose** | Imposé par le sujet | — | [BUILD_AND_LAUNCH_TASKS.md](management/tasks/BUILD_AND_LAUNCH_TASKS.md) |
-| Intégration continue | **GitHub Actions** | Retenu, à mettre en place | Déjà utilisé pour les notifications et le miroir | [CI.md](quality/CI.md) |
+Le sujet ne tranchait pas cinq points sur le contenu du MVP. Ils ont été posés au local manager **à l'oral, lors du suivi du vendredi 4 décembre 2026**. Ce document note ses réponses et en déduit, pour chaque issue concernée, si elle est **à faire au MVP** ou **reportée au Final**.
 
-Ce qui reste ouvert, et donc **non justifiable aujourd'hui** : le framework mobile, l'ORM et l'outil de migration (tâche ME1), et la forme du builder web (tâche WB1). Ces choix seront consignés dans des ADR.
+## 2. Synthèse des décisions
 
-## 2. Serveur d'application : NestJS
-
-### Candidats
-
-| Candidat | Pourquoi il était dans la comparaison |
-|---|---|
-| Node.js + TypeScript + **Fastify** | Framework HTTP léger, validation par schémas, génération OpenAPI, tests sans ouvrir de port |
-| Node.js + TypeScript + **NestJS** | Framework structuré : modules et injection de dépendances, module OpenAPI |
-| Python + **FastAPI** | OpenAPI et interface `/docs` générées depuis les modèles Pydantic |
-
-Les critères viennent de [BACKEND_CANDIDATES.md](backend/selection/BACKEND_CANDIDATES.md) (#14). Le même back-end (`GET /items`, `POST /items` avec validation, stockage séparé des routes, 2 tests unitaires et 4 tests fonctionnels) a été codé dans les trois candidats ([BACKEND_POC.md](backend/selection/BACKEND_POC.md), code dans [poc/backend](../poc/backend)).
-
-### Comparaison mesurée
-
-| Critère | Fastify | NestJS | FastAPI |
-|---|---|---|---|
-| C1 API seule | Oui | Oui | Oui |
-| C4 Isolation de la logique métier | Logique hors framework, **câblage écrit à la main** | Logique fournie aux routes **par le conteneur d'injection du framework** ; le service dépend de `@nestjs/common` | Logique hors framework, **câblage écrit à la main** |
-| C6 Validation (corps simple) | Schéma JSON, `400`, un message | DTO + `ValidationPipe`, `400`, liste de messages | Pydantic, `422`, liste d'erreurs détaillées |
-| C8 Tests | 6/6, sans ouvrir de port | 6/6 avec `node:test` (Jest ne charge pas NestJS 12 sur Node.js 22), supertest **ouvre un port** | 6/6, sans ouvrir de port, 1 avertissement |
-| S5 Entrées invalides refusées | Oui | Oui | Oui |
-| S7 Dépendances | Verrouillées, `npm audit` : 0 | Verrouillées, `npm audit` : 0 | Versions directes seulement, pas d'audit |
-
-### Pourquoi NestJS
-
-1. **C'est l'attendu final du sujet qui tranche** : la logique métier doit être isolée derrière des abstractions. NestJS est le seul candidat où le framework lui-même fournit cette séparation (modules, injection de dépendances) ; avec Fastify et FastAPI, la structure est à inventer et à faire respecter à la main.
-2. **Validation déclarative** des entrées (DTO + `ValidationPipe`), avec des erreurs structurées.
-3. **Dépendances verrouillées et auditées**, comme Fastify.
-4. **Un seul langage, TypeScript, entre le serveur et le client web** (React) : les types issus de l'OpenAPI se partagent, ainsi que les outils de lint, de test et de CI.
-
-### Compromis acceptés et alternatives écartées
-
-- Compromis observés : tests sur `node:test` au lieu de Jest ; supertest ouvre un port temporaire ; le service métier importe un décorateur du framework.
-- **Fastify** : écarté pour ce projet, car la structure manquante devrait être imposée par convention ; c'est la proposition d'Eric ([PropositionArchi_Eric.md](architecture/proposals/PropositionArchi_Eric.md)), qui reste la meilleure alternative si NestJS se révèle trop lourd.
-- **FastAPI** : écarté pour ce projet, car il ajoute un second langage à côté du client web en TypeScript, et son audit de dépendances n'a pas été fait. C'était la proposition de Soha ([PropositionArchi_Soha.md](architecture/proposals/PropositionArchi_Soha.md)).
-- Critères **non évalués** par le PoC (OpenAPI et test de conformité, worker, OIDC/OAuth, protections HTTP…) : voir [BACKEND_SELECTION.md §3.2](backend/selection/BACKEND_SELECTION.md#32-critères-non-évalués). Aucune affirmation n'est faite à leur sujet.
-
-## 3. Persistance : PostgreSQL
-
-### Candidats
-
-| Candidat | Pourquoi il était dans la comparaison |
-|---|---|
-| **PostgreSQL 16** | Relationnel avec JSONB : comptes et identités relationnels, workflows semi-structurés |
-| **SQLite** | Borne basse : aucune infrastructure |
-| **MongoDB** | Référence « documents » : un workflow est naturellement un document |
-
-Critères et poids : [PERSISTENCE_CANDIDATES.md](backend/selection/PERSISTENCE_CANDIDATES.md). Résultats : [PERSISTENCE_SELECTION.md](backend/selection/PERSISTENCE_SELECTION.md), code dans [persistence-poc/](../persistence-poc/).
-
-### Comparaison mesurée
-
-| Scénario | PostgreSQL | SQLite | MongoDB |
-|---|---|---|---|
-| Unicité : e-mail, `(fournisseur, sub)`, `(utilisateur, service)` | Réussi | Réussi | Non exécuté |
-| Workflow de 6, 50 et 500 réactions relu à l'identique | Réussi | Réussi | Non exécuté |
-| Déduplication, 2 processus sur 1000 événements | Réussi, vraie concurrence (500 / 500) | Réussi, peu d'entrelacement (1000 / 0) | Non exécuté |
-| API + worker en écriture simultanée | 0 erreur | Sans attente de verrou : « database is locked » | Non exécuté |
-| Jeton chiffré absent du dump, altération détectée | Réussi | Réussi | Non exécuté |
-| Rôles à moindre privilège (API, worker) | Réussi | **Aucun rôle** dans le moteur | Non exécuté |
-| Agrégation sur 10 000 runs, sauvegarde / restauration, suppression en cascade | Réussi | Réussi | Non exécuté |
-| **Score pondéré sur les critères mesurés (73 points)** | **66,4 (91 %)** | **49,4 (68 %)** | Non noté |
-
-### Pourquoi PostgreSQL
-
-1. **Seul candidat mesuré qui couvre tout le besoin sans réserve connue** : unicité atomique sous vraie concurrence (déduplication des événements des hooks), rôles distincts pour l'API et le worker, cascade pour la suppression de compte, sauvegarde et restauration.
-2. **Adapté à l'architecture** : deux processus (API et worker) écrivent en même temps, ce que SQLite gère mal.
-3. **Adapté aux features retenues** : SEC-CRYPTO (jetons chiffrés), SYS-BACKUP (`pg_dump` / `pg_restore`), ENG-RETRY (runs et étapes persistés).
-4. **L'avance sur SQLite est stable** : les 27 points non notés ne peuvent pas inverser le classement ([analyse de sensibilité](backend/selection/PERSISTENCE_SELECTION.md#sensibilité--ces-27-points-peuvent-ils-changer-le-résultat-)).
-
-### Compromis acceptés et alternatives écartées
-
-- Compromis : un conteneur de plus, des migrations, des identifiants et des rôles à provisionner.
-- **SQLite** : écarté pour ce projet (un seul écrivain à la fois, aucun rôle, protection limitée aux droits du fichier), alors que l'API et le worker écrivent en parallèle et que le sujet insiste sur la sécurité.
-- **MongoDB** : écarté **provisoirement**, car la majorité des données est relationnelle. **Cette conclusion n'est pas prouvée** : le PoC MongoDB doit être lancé avant la défense ([conditions de révision](backend/selection/PERSISTENCE_SELECTION.md#10-conditions-de-révision)).
-- Restent aussi à vérifier : le démarrage de PostgreSQL via Docker Compose (E1) et l'absence d'exposition hors du réseau interne (S1).
-
-## 4. Client web : React + TypeScript + Vite
-
-### Candidats
-
-| Candidat | Famille |
-|---|---|
-| **React + Vite** (TypeScript) | Bibliothèque |
-| Vue 3 + Vite (TypeScript) | Framework progressif |
-| Svelte (sans SvelteKit) | Compilateur |
-| Angular (sans rendu serveur) | Framework complet |
-
-Critères éliminatoires (WE1 à WE5, WS1 à WS3) et pondérés (WP1 à WP10) : [FRONTEND_CANDIDATES.md §4](frontend/selection/FRONTEND_CANDIDATES.md#4-grille-de-critères--client-web).
-
-### Comparaison selon la grille
-
-Les PoC web (W1 à W8) n'ont pas encore été joués : la comparaison ci-dessous s'appuie sur les hypothèses documentées dans FRONTEND_CANDIDATES.md et dans les propositions d'architecture. Elle justifie le choix de l'équipe, mais **chaque ligne reste à confirmer par le PoC correspondant**.
-
-| Critère | React + Vite | Vue 3 + Vite | Svelte | Angular |
-|---|---|---|---|---|
-| WE1 Client seul, fichiers statiques | Oui (Vite, sans Next.js) | Oui | Oui (sans SvelteKit) | Oui (sans rendu serveur) |
-| WE2 / WP2 Builder de nœuds | React Flow, bibliothèque de référence | Vue Flow | Svelte Flow | Bibliothèque à identifier |
-| WP1 Accessibilité | Composants accessibles nombreux (par exemple React Aria) ; axe-core dans les tests | Bibliothèque accessible à choisir | Avertissements à la compilation, écosystème plus petit | Outillage intégré |
-| WE3 / WP3 Deux langues | react-i18next | vue-i18n | Moins mature | i18n intégrée |
-| WE5 / WP4 Client OpenAPI typé | Génération TypeScript (par exemple `openapi-fetch`) | Idem | Idem | Idem |
-| WS1 Échappement par défaut | Oui (JSX) ; API à éviter : `dangerouslySetInnerHTML` | Oui ; à éviter : `v-html` | Oui ; à éviter : `{@html}` | Oui |
-| WS2 CSP stricte | Build Vite sans évaluation de code | Gabarits précompilés par Vite | Compilé | À vérifier |
-| WP8 Courbe d'apprentissage | Écosystème le plus documenté ; nombreux choix à assembler (routage, formulaires, i18n) | Prise en main douce | Simple mais peu de ressources | La plus longue en une semaine |
-| Cohérence avec la stack | **TypeScript, comme le serveur NestJS** | TypeScript | TypeScript | TypeScript |
-
-### Pourquoi React + TypeScript + Vite
-
-1. **Le builder est la pièce la plus risquée du client web** : React Flow est la bibliothèque de graphes de nœuds la plus utilisée, et un panneau latéral de formulaire permet de construire toute la chaîne au clavier (critère éliminatoire de la forme du builder). Les composants accessibles de l'écosystème React réduisent le risque WCAG AA.
-2. **Un seul langage avec le serveur** : TypeScript côté NestJS et côté web, avec un client généré depuis l'OpenAPI ; un changement de contrat qui casse le client est détecté à la compilation (WC3 de [WEB_CLIENT_TASKS.md](frontend/tasks/WEB_CLIENT_TASKS.md)).
-3. **Vite produit des fichiers statiques** servis depuis un conteneur, sans framework full-stack (déconseillé par le sujet).
-4. **Écosystème et documentation les plus larges**, utiles pour une équipe qui doit livrer un MVP en trois sprints.
-
-### Compromis acceptés et alternatives écartées
-
-- Compromis : React impose d'assembler soi-même routage, formulaires et internationalisation ; ces choix sont faits en WC1 et consignés dans l'ADR des clients (AD-4).
-- **Vue 3** : alternative crédible (Vue Flow, vue-i18n), proposée par Soha ; écartée pour ce projet au profit d'un écosystème plus large pour le builder et l'accessibilité.
-- **Svelte** : écosystème d'accessibilité, de tests et d'i18n plus réduit.
-- **Angular** : courbe d'apprentissage trop longue pour le calendrier, et bibliothèque de graphes adaptée à identifier.
-- À confirmer par les PoC : W1 (CSP stricte), W2 (axe-core et 2 langues), W5 (échappement), W7 et W8 (forme du builder, décidée en WB1).
-
-## 5. Client mobile : à trancher
-
-Aucun document ne retient encore de framework mobile. Les candidats et la grille sont prêts ([FRONTEND_CANDIDATES.md §5](frontend/selection/FRONTEND_CANDIDATES.md#5-grille-de-critères--client-mobile)) :
-
-| Candidat | Argument principal | Point à vérifier en priorité |
+| Question | Réponse | Conséquence principale |
 |---|---|---|
-| React Native (Expo) | Même langage et même modèle (React) que le web | Build APK **local** dans Docker, sans service cloud (ME1) |
-| Flutter | Un seul code, APK par une commande, sémantique d'accessibilité | Taille et temps du build dans Docker ; ajoute le langage Dart |
-| Kotlin + Jetpack Compose | Référence pour l'accessibilité Android | Courbe d'apprentissage, aucun partage de code avec le web |
-| Capacitor | Réutilise le travail web | Accessibilité de la WebView avec TalkBack |
+| Q1. Clients présents au MVP | **Web et mobile**, le mobile sur **tout le parcours du MVP** | #112, #113, #157, #158 à faire ; tâches M6 à M12 du mobile au MVP |
+| Q2. Création du workflow du MVP | **Par l'API, accepté** : le builder web n'est pas obligatoire pour créer ce workflow | Le builder peut être partiel au MVP |
+| Q3. Première documentation technique | **Composants et conteneurs**, **relecture doc / code**, **avec schémas** | #130, #131, #136 au MVP ; #132 à #135 au Final |
+| Q4. Lieu de déploiement | **Serveur en ligne** | Hébergement, nom de domaine et HTTPS à mettre en place avant le MVP |
+| Q5. Authentification au MVP | **Locale et OIDC** | Création et confirmation de compte, connexion locale et Google au MVP |
 
-Avec un client web en React, **React Native est le candidat le plus cohérent avec la stack**, mais ce n'est pas une décision : la grille doit être appliquée en commençant par le PoC M1 (APK dans Docker), éliminatoire. Le plan d'audit d'accessibilité est écrit sans présumer du framework ([ACCESSIBILITY_AUDIT_TASKS.md](frontend/tasks/ACCESSIBILITY_AUDIT_TASKS.md)).
+## 3. Détail des questions et des réponses
 
-## 6. Organisation : Scrum, GitHub Projects, Discord
+### Q1. Clients présents au MVP
 
-| Besoin | Choix | Alternatives comparées | Raison principale |
-|---|---|---|---|
-| Méthode | **Scrum**, sprints d'une semaine | Cascade, Kanban, XP | Cadence alignée sur les jalons (Plan, MVP à 4 semaines, Final), revues qui préparent la défense, backlog repriorisable ([METHOD.md](management/METHOD.md)) |
-| Suivi des tâches | **GitHub Projects** | Jira, Trello, Notion, Linear | Relié aux issues, PR et milestones, sans compte ni outil supplémentaire ([TOOLS.md](management/TOOLS.md)) |
-| Communication | **Discord** | Slack, Teams, Mattermost | Gratuit, souple, reçoit les notifications GitHub par webhook ([GITHUB_WORKFLOWS.md](quality/GITHUB_WORKFLOWS.md)) |
+> Le client web et le client mobile doivent-ils être présents au MVP ? Si oui, avec quel périmètre minimal ?
 
-## 7. Autres choix techniques déjà documentés
+**Réponse :** les deux clients sont attendus au MVP. Le client mobile doit couvrir **tout le parcours du MVP** : inscription et connexion, liste des workflows, activation et désactivation, historique d'exécution.
 
-Ces choix sont proposés dans les plans de tâches et doivent être validés en sprint planning ; ils ne découlent pas d'un benchmark propre.
+**Conséquences :**
 
-| Sujet | Proposition | Raison | Où |
-|---|---|---|---|
-| Fournisseur OIDC | Google | Projet Google déjà nécessaire pour Gmail et Calendar | [ACCOUNT_AUTH_TASKS.md](backend/tasks/ACCOUNT_AUTH_TASKS.md#2-décisions-à-valider-en-sprint-0) |
-| Hachage des mots de passe | Argon2id | Algorithme recommandé pour les mots de passe | Idem |
-| Chiffrement des jetons délégués | Chiffrement authentifié (AES-GCM) côté application | Dump illisible et altération détectée, vérifiés dans le PoC de persistance | [FEATURE_TASKS.md](features/FEATURE_TASKS.md) (SEC-CRYPTO) |
-| Détection des Actions | Polling avec curseur persisté et déduplication | Les webhooks exigent une URL publique ; décision finale dans l'ADR des hooks (H1) | [HOOKS_TASKS.md](backend/tasks/HOOKS_TASKS.md) |
-| Audit d'accessibilité web | axe-core | Résultats reliés aux règles WCAG, exécutable en test automatisé | [ACCESSIBILITY_AUDIT_TASKS.md](frontend/tasks/ACCESSIBILITY_AUDIT_TASKS.md) |
+- Le client web est ajouté à la stack ([#112](https://github.com/eric-faure-dunand/AREA/issues/112)) et vérifié par son linter ([#157](https://github.com/eric-faure-dunand/AREA/issues/157)).
+- La stack produit l'APK ([#113](https://github.com/eric-faure-dunand/AREA/issues/113)) et le client mobile est vérifié par son linter ([#158](https://github.com/eric-faure-dunand/AREA/issues/158)).
+- Les tâches M6 à M12 de [MOBILE_CLIENT_TASKS.md](../Frontend/tasks/MOBILE_CLIENT_TASKS.md) restent au MVP, comme prévu dans le plan mobile.
+- Le build de l'APK prend environ 9 minutes et 10 Go dans Docker ([FRONTEND_SELECTION.md §7](../selection/technologies/FRONTEND_SELECTION.md#7-client-mobile)) : à prévoir dans la stack et la CI.
 
-## 8. Règles suivies
+### Q2. Création du workflow du MVP
 
-- **Aucune note sans preuve** : un résultat de PoC, une commande reproductible ou une documentation officielle. Quand une preuve manque, le document le dit (MongoDB, PoC web, choix mobile).
-- **Mêmes scénarios pour tous les candidats** d'une même brique.
-- **Révisable** : un choix est revu par un ADR qui remplace le précédent si une vérification change le résultat (voir les conditions de révision de chaque document de sélection).
-- **Chaque membre doit pouvoir décrire le produit avec une alternative rejetée** (critère d'ENG-ADR, [FEATURE_SELECTION.md](features/FEATURE_SELECTION.md)).
+> Le workflow du MVP doit-il être créé avec le builder web, ou peut-il être créé autrement ?
+
+**Réponse :** la création **par l'API** est acceptée (par exemple depuis l'interface OpenAPI). Le builder web n'est pas exigé pour créer le workflow du MVP.
+
+**Conséquences :**
+
+- Le workflow NASA du MVP ([WORKFLOWS.md](../product/WORKFLOWS.md)) est enregistré par l'API, en passant par la validation à l'enregistrement. Il n'est jamais inséré directement en base.
+- Les tâches du builder ([WEB_CLIENT.md](../Frontend/tasks/WEB_CLIENT.md), WB1 à WB10) ne bloquent plus la démonstration du MVP. Le builder reste développé pendant le Sprint 3 ; ce qui n'est pas terminé passe au Final.
+- Le client web doit quand même être présent (Q1) : au minimum les écrans de compte (U12), des services (C11) et la liste des workflows (WC8).
+
+### Q3. Contenu de la première documentation technique
+
+> Que doit contenir la première documentation technique de l'architecture cœur ? Un format est-il attendu ?
+
+**Réponse :** au MVP, le local manager attend :
+
+- les **composants, leurs interactions et le style d'architecture** ;
+- la **décomposition en conteneurs**, justifiée ;
+- une **relecture de la documentation par rapport au code** livré ;
+- des **schémas d'architecture** (composants, conteneurs, flux) en plus du texte.
+
+Les autres thèmes peuvent attendre le Final.
+
+| Thème | Sub-issue de [#101](https://github.com/eric-faure-dunand/AREA/issues/101) | Décision |
+|---|---|---|
+| Composants, interactions, style d'architecture | [#130](https://github.com/eric-faure-dunand/AREA/issues/130) | **À faire au MVP**, avec schéma |
+| Décomposition en conteneurs, justifiée | [#131](https://github.com/eric-faure-dunand/AREA/issues/131) | **À faire au MVP**, avec schéma |
+| Modèle de workflow et sémantique d'échec | [#132](https://github.com/eric-faure-dunand/AREA/issues/132) | Reportée au Final |
+| Persistance : modèle et justification | [#133](https://github.com/eric-faure-dunand/AREA/issues/133) | Reportée au Final |
+| Décision sur les événements des hooks | [#134](https://github.com/eric-faure-dunand/AREA/issues/134) | Reportée au Final |
+| Identités externes et cycle de vie des credentials | [#135](https://github.com/eric-faure-dunand/AREA/issues/135) | Reportée au Final |
+| Relecture de la documentation par rapport au code | [#136](https://github.com/eric-faure-dunand/AREA/issues/136) | **À faire au MVP** |
+
+La documentation est rédigée dans `doc/architecture/ARCHITECTURE.md` (tâche TD-2 de [TECH_DOC.md](tasks/TECH_DOC.md)). La décomposition en conteneurs doit décrire la stack réellement déployée sur le serveur en ligne (Q4).
+
+### Q4. Lieu de déploiement du MVP
+
+> Où le MVP doit-il être déployé ?
+
+**Réponse :** sur un **serveur en ligne**.
+
+**Conséquences :**
+
+- La stack Docker Compose tourne sur un serveur accessible en ligne. L'hébergeur, le nom de domaine et le certificat HTTPS **ne sont pas encore choisis** (voir section 5).
+- HTTPS est nécessaire : les fournisseurs OAuth2 et OIDC (Google, Discord) n'acceptent comme adresse de retour que `https://` ou `http://localhost`. Les adresses de retour sont donc déclarées avec le nom de domaine du serveur.
+- Le téléphone joint le serveur par son **adresse publique en HTTPS**, saisie dans l'écran de configuration de l'adresse du serveur (M3). Il n'a pas besoin d'être sur le même réseau que le serveur.
+- Les secrets (clé NASA, clients OAuth, clé de chiffrement des jetons) sont fournis au serveur par des variables d'environnement, jamais commités.
+- La base ne doit pas être exposée sur Internet : seuls le serveur d'application et le client web sont publiés, derrière un proxy HTTPS.
+- La stack reste lançable en local depuis un clone neuf ([#116](https://github.com/eric-faure-dunand/AREA/issues/116)) : c'est la preuve de reproductibilité exigée par [#99](https://github.com/eric-faure-dunand/AREA/issues/99). Le README ([#115](https://github.com/eric-faure-dunand/AREA/issues/115)) documente les deux usages : en local et sur le serveur.
+
+### Q5. Authentification au MVP
+
+> Quelle authentification doit être prête au MVP ?
+
+**Réponse :** **locale et OIDC**.
+
+**Conséquences :**
+
+- Création et confirmation de compte, connexion locale et connexion avec Google (OIDC) sont au MVP : tâches U1 à U12 de [ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md), et M6 à M8 côté mobile.
+- Le workflow du MVP appartient à un utilisateur authentifié ([#121](https://github.com/eric-faure-dunand/AREA/issues/121)).
+- L'email de confirmation doit pouvoir partir depuis le serveur en ligne : un service d'envoi d'emails est à prévoir, la boîte de test locale (Mailpit) ne suffisant plus pour la démonstration.
+
+## 4. Décision par issue
+
+| Issue | Titre | Décision |
+|---|---|---|
+| [#112](https://github.com/eric-faure-dunand/AREA/issues/112) | Ajouter le client web à la stack | **À faire au MVP** (Q1) |
+| [#113](https://github.com/eric-faure-dunand/AREA/issues/113) | Produire l'application Android via la stack | **À faire au MVP** (Q1) |
+| [#157](https://github.com/eric-faure-dunand/AREA/issues/157) | Configurer le linter du client web | **À faire au MVP** (Q1) |
+| [#158](https://github.com/eric-faure-dunand/AREA/issues/158) | Configurer le linter du client mobile | **À faire au MVP** (Q1) |
+| [#130](https://github.com/eric-faure-dunand/AREA/issues/130), [#131](https://github.com/eric-faure-dunand/AREA/issues/131), [#136](https://github.com/eric-faure-dunand/AREA/issues/136) | Composants, conteneurs, relecture doc / code | **À faire au MVP**, avec schémas (Q3) |
+| [#132](https://github.com/eric-faure-dunand/AREA/issues/132) à [#135](https://github.com/eric-faure-dunand/AREA/issues/135) | Workflow, persistance, hooks, credentials | **Reportées au Final** (Q3) |
+| [#99](https://github.com/eric-faure-dunand/AREA/issues/99), #114, #115, #116 | Produit déployable, Compose, README, clone neuf | **À faire au MVP**, avec déploiement sur un serveur en ligne (Q4) |
+| [#100](https://github.com/eric-faure-dunand/AREA/issues/100) | Workflow de bout en bout | **À faire au MVP** ; workflow créé par l'API (Q2) |
+| [#121](https://github.com/eric-faure-dunand/AREA/issues/121) | Authentifier l'utilisateur propriétaire du workflow | **À faire au MVP**, en local et OIDC (Q5) |
+
+## 5. Points ouverts
+
+Ces points découlent des réponses mais n'ont pas encore de décision ni de responsable.
+
+| Point | Pourquoi | Responsable |
+|---|---|---|
+| Choisir l'hébergeur du serveur en ligne | Q4 : aucun hébergeur n'est choisi | _à désigner_ |
+| Nom de domaine et certificat HTTPS | Adresses de retour OAuth2 et OIDC, accès depuis le téléphone | _à désigner_ |
+| Déploiement de la stack sur le serveur et gestion des secrets | Variables d'environnement, base non exposée | _à désigner_ |
+| Service d'envoi des emails de confirmation | Q5 : la boîte de test locale ne suffit pas en ligne | _à désigner_ |
+| Charge du Sprint 3 | Mobile sur tout le parcours, serveur en ligne et OIDC s'ajoutent au MVP | À revoir au sprint planning |
+
+Une issue est à créer pour chacun de ces points, rattachée à [#99](https://github.com/eric-faure-dunand/AREA/issues/99).
+
+## 6. Suites à donner
+
+| Étape | Responsable proposé | État |
+|---|---|---|
+| Commenter chaque issue de la section 4 avec la décision et un lien vers ce document | Eric (Product Owner) | À faire |
+| Créer les issues des points ouverts (section 5) | Eric | À faire |
+| Répercuter les décisions dans les plans : [MVP_DELIVERABLES_TASK.md](tasks/MVP_DELIVERABLES_TASK.md), [BUILD_AND_LAUNCH_TASKS.md](tasks/BUILD_AND_LAUNCH_TASKS.md), [TECH_DOC.md](tasks/TECH_DOC.md), plans web et mobile | Responsable de chaque plan | À faire |
+| Fermer #109 | Eric | Quand les étapes ci-dessus sont faites |
+
+## 7. Journal des réponses
+
+| Date | Question | Réponse | Canal | Noté par |
+|---|---|---|---|---|
+| 04/12/2026 | Q1. Clients présents au MVP | Web et mobile ; le mobile couvre tout le parcours du MVP | Oral, suivi | Soha |
+| 04/12/2026 | Q2. Création du workflow du MVP | La création par l'API est acceptée | Oral, suivi | Soha |
+| 04/12/2026 | Q3. Première documentation technique | Composants et conteneurs, relecture doc / code, avec schémas | Oral, suivi | Soha |
+| 04/12/2026 | Q4. Lieu de déploiement | Serveur en ligne | Oral, suivi | Soha |
+| 04/12/2026 | Q5. Authentification au MVP | Locale et OIDC | Oral, suivi | Soha |

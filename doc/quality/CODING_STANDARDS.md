@@ -166,7 +166,10 @@ Le **[modèle de PR](../../.github/pull_request_template.md)** contient la check
 1. vérifie que la CI est verte (lint, formatage, tests, build) ;
 2. parcourt la checklist : conventions, clean code, architecture, sécurité, tests ;
 3. pour chaque point non respecté, laisse un commentaire qui **cite l'identifiant de la règle** (par exemple « ARCH-3 : logique métier dans le controller ») ;
-4. n'approuve que si chaque point est respecté ou si l'écart est justifié dans la PR.
+4. n'approuve que si chaque point est respecté ou si l'écart est justifié dans la PR ;
+5. laisse toujours un **commentaire de synthèse** : une approbation vide n'est pas acceptée.
+
+La procédure complète (qui relit, délai, traces) est dans [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md#relecture).
 
 ## 9. Exceptions et évolution
 

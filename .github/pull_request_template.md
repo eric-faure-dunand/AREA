@@ -23,7 +23,7 @@
 
 ## Checklist de relecture
 
-Règles détaillées dans [CODING_STANDARDS.md](https://github.com/eric-faure-dunand/AREA/blob/dev/doc/quality/CODING_STANDARDS.md). Chaque point refusé est commenté avec l'identifiant de la règle.
+Règles détaillées dans [CODING_STANDARDS.md](https://github.com/eric-faure-dunand/AREA/blob/dev/doc/quality/CODING_STANDARDS.md). Chaque point refusé est commenté avec l'identifiant de la règle. Toute relecture, même une approbation, laisse un **commentaire de synthèse** qui cite les règles vérifiées ([procédure](https://github.com/eric-faure-dunand/AREA/blob/dev/doc/HOWTOCONTRIBUTE.md#relecture)).
 
 **Conventions**
 

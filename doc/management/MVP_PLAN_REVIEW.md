@@ -45,7 +45,7 @@ Ce document est l'analyse du plan demandée au MVP (tâche MVP-8 de [MVP_DELIVER
 Constats :
 
 1. **Le Plan (Sprint 0) est livré en partie.** Les trois documents de sélection (front-end, back-end, persistance) sont terminés, mais aucun ADR n'a été écrit (T5, F7, et les décisions de cadrage DF1, H1, ME1, D1), et trois issues du Milestone 1 sont en retard : le découpage du contrat d'API (#40) et de la vérification (#49), et la planification datée et assignée de toutes les tâches (#53).
-2. **Le Sprint 1 a été absorbé par la fin du Plan.** Les sélections front-end et back-end ont été terminées le 02/12, pendant le Sprint 1. Sur ses 41 tâches, une seule est faite (squelette du README) ; seuls les projets web et mobile ont été initialisés, sans être poussés.
+2. **Le Sprint 1 a été absorbé par la fin du Plan.** Les sélections front-end et back-end ont été terminées le 02/12, pendant le Sprint 1. Sur ses 41 tâches, une seule est faite (squelette du README) ; seul le projet web a été initialisé, sans être poussé. Le projet mobile (M1) n'est pas commencé : il est à faire maintenant.
 3. **Aucun code produit n'est encore dans le dépôt.** Le serveur, la base, le Docker Compose et la CI ne sont pas commencés.
 4. **Le Milestone 2 n'a encore aucune issue fermée** (0 sur 76).
 5. **Les Sprints 2 et 3 doivent absorber 131 tâches prévues, plus les 49 en retard.** C'est le point principal à traiter dans le plan restant ([#140](https://github.com/eric-faure-dunand/AREA/issues/140)).
@@ -129,7 +129,7 @@ La décision de #142 change aussi le rôle d'AI-NODE (AN-1 à AN-4), désormais 
 | Client web | WC4 | Navigation et routes : séparation des pages « non connecté » et « connecté »,… | Soha | 1 | Non commencée |
 | Client web | WC5 | Charte visuelle et composants de base partagés (mise en page, boutons, champs,… | Soha | 1 | Non commencée |
 | Client web | WB1 | Décider la forme du builder à partir des prototypes W7 et W8 (grille BF1 à BF6), et… | Florent | 0 | Forme décidée (liste d'étapes, FRONTEND_SELECTION.md §4) ; ADR non écrit |
-| Client mobile | M1 | Initialiser le projet mobile : structure des dossiers, linter, framework de test, un… | Hilal | 1 | Projet initialisé, non mergé |
+| Client mobile | M1 | Initialiser le projet mobile : structure des dossiers, linter, framework de test, un… | Hilal | 1 | **Non commencée, à faire maintenant** : aucune trace du projet mobile dans le dépôt ni dans les branches (correction du 10/12) |
 | Client mobile | M2 | Brancher le client mobile sur la CI : lint, tests et build à chaque PR | Hilal | 1 | Non commencée |
 | Client mobile | M3 | Écran de configuration de l'adresse du serveur : saisie, validation du format,… | Hilal | 1 | Non commencée |
 | Client mobile | M4 | Client API généré depuis la description OpenAPI, avec gestion commune des erreurs… | Hilal | 1 | Non commencée |

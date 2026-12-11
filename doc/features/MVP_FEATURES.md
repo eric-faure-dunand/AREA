@@ -25,9 +25,9 @@ L'équipe s'engage à rendre **observables au MVP** trois features :
 
 | Feature | Cat. | Responsable | Ce qui doit être observable au MVP | Tâches ([FEATURE.md](FEATURE.md)) |
 |---|---|---|---|---|
-| **ENG-ADR** | 1 | Soha | Au moins 3 ADR commités, datés, avec statut, dont celui du moteur de workflow | AD-1 à AD-5 |
-| **SYS-BACKUP** | 2 | Hilal | Sauvegardes horodatées planifiées hors du conteneur de base, restauration en une commande, perte maximale énoncée | SB-1 à SB-5 |
-| **AI-NODE** | 3 | Eric | Nœud IA dans un workflow, derrière une abstraction, avec l'implémentation déterministe ; clés publiées déclarées et références invalides refusées à l'enregistrement | AN-1 à AN-4 |
+| **ENG-ADR** | 1 | Soha | Au moins 3 ADR commités dont celui du moteur de workflow, avec contexte, alternatives et conséquences (critères c1 à c3, section 6) | AD-1 à AD-5 |
+| **SYS-BACKUP** | 2 | Hilal | Restauration en une commande, démontrée après destruction de données (critères c2 et c3, section 6) | SB-1 à SB-4 |
+| **AI-NODE** | 3 | Eric | Nœud IA dans un workflow avec l'implémentation déterministe, exécutions reproductibles, clés publiées déclarées et références invalides refusées à l'enregistrement (critères c1, c3 et c8, section 6) | AN-1, AN-2, AN-4 |
 | **Total engagé** | **6** | | | |
 
 **Vérification :** 6 points ≥ 4 requis, sur 3 features. La marge est de 2 points.
@@ -61,7 +61,57 @@ Limite du secours : SEC-CRYPTO n'est pas engagée aujourd'hui justement parce qu
 
 ## 5. Conséquences pour le MVP
 
-- **SYS-BACKUP et le serveur en ligne :** d'après la réponse du local manager notée pour [#109](https://github.com/eric-faure-dunand/AREA/issues/109), le MVP est déployé sur un serveur en ligne. Les sauvegardes doivent donc être stockées hors du conteneur de base **sur ce serveur**, et la restauration démontrée sur la stack en ligne ou sur une copie locale.
+- **SYS-BACKUP et le serveur en ligne :** d'après la réponse du local manager notée pour [#109](https://github.com/eric-faure-dunand/AREA/issues/109), le MVP est déployé sur un serveur en ligne. La restauration (c2, c3) est démontrée sur la stack en ligne ou sur une copie locale. Le stockage des sauvegardes planifiées hors du conteneur de base, sur ce serveur (c1), vient au Final (section 6).
 - **ENG-ADR :** les ADR du moteur de workflow, de la persistance et des clients (AD-2 à AD-4) servent aussi de justification des choix d'architecture dans la première documentation technique ([#101](https://github.com/eric-faure-dunand/AREA/issues/101)).
 - **AI-NODE :** le nœud IA doit fonctionner avec l'implémentation déterministe, sans appel sortant, pour être démontrable sans dépendre d'un fournisseur de modèle.
 - La charge des tâches engagées au Sprint 3 est à vérifier au sprint planning, avec le reste du MVP.
+
+## 6. Critères visés au MVP
+
+### ENG-ADR (Soha)
+
+| Critère | Retenu au MVP | Comment l'observer | Tâches |
+|---|---|---|---|
+| c1. Au moins 3 ADR significatifs commités, dont un sur le moteur de workflow, chacun disant pourquoi il méritait un enregistrement | **Oui** | Les ADR dans `doc/architecture/decisions/`, avec leur rubrique « pourquoi cet ADR » | AD-1 à AD-4 |
+| c2. Contexte, alternatives réelles, décision et conséquences acceptées | **Oui** | Les rubriques de chaque ADR | AD-1 à AD-4 |
+| c3. Alternatives rejetées pour ce projet, pas déclarées universellement mauvaises | **Oui** | La formulation des alternatives dans chaque ADR, vérifiée par la revue croisée | AD-5 |
+| c4. ADR datés, avec un statut ; un ADR remplacé pointe vers son remplaçant | Non, au Final | — | AD-7 |
+| c5. N'importe quel membre décrit le produit sous une option rejetée choisie par l'évaluateur | Non, au Final | — | AD-6 |
+
+### SYS-BACKUP (Hilal)
+
+| Critère | Retenu au MVP | Comment l'observer | Tâches |
+|---|---|---|---|
+| c1. Sauvegardes horodatées planifiées, stockées hors du conteneur de base | Non, au Final | — | SB-2 |
+| c2. Une seule commande ou un script documenté restaure une sauvegarde | **Oui** | La commande de restauration, documentée et lancée en direct | SB-3 |
+| c3. L'évaluateur détruit des données et voit une restauration réussie, le produit fonctionnant sur les données précédentes | **Oui** | Scénario de démonstration : destruction, restauration, workflow de nouveau visible et actif | SB-4 |
+| c4. Perte de données maximale énoncée, qui découle du planning | Non, au Final : elle dépend du planning de c1 | — | SB-5 |
+| c5. Jetons tiers chiffrés dans les sauvegardes, ou protection documentée | Non, au Final : dépend de SEC-CRYPTO, non engagée | — | SB-6 |
+
+Au MVP, la sauvegarde restaurée est produite par une commande manuelle ; la planification automatique (c1) vient au Final.
+
+### AI-NODE (Eric)
+
+| Critère | Retenu au MVP | Comment l'observer | Tâches |
+|---|---|---|---|
+| c1. Un nœud IA participe au workflow et aux key paths ordinaires | **Oui** | Un workflow avec un nœud IA dont une sortie est réutilisée par un nœud suivant (`{{ node_N.clé }}`) | AN-4 |
+| c2. Abstraction avec une implémentation réelle et une déterministe, choisies par configuration | Non, au Final | — | AN-3 |
+| c3. Exécutions déterministes reproductibles, sans rien envoyer hors de la machine | **Oui** | Deux exécutions avec l'implémentation déterministe donnent le même résultat ; aucun appel réseau sortant | AN-2 |
+| c4. Coût borné (quota, timeout, taille), démontré avec ce que voit l'utilisateur | Non, au Final | — | AN-5 |
+| c5. Travail identique servi sans second appel sortant | Non, au Final | — | AN-6 |
+| c6. Dry run | Non, au Final | — | AN-7 |
+| c7. Deux cas d'usage avec formes déclarées et user stories | Non, au Final | — | AN-8 |
+| c8. Clés publiées déclarées par instance ; référence vers une clé non déclarée refusée à l'enregistrement | **Oui** | Enregistrer un workflow qui référence une clé non déclarée du nœud IA : refus avec une erreur qui nomme la clé | AN-1, AN-4 |
+
+Au MVP, le nœud IA tourne avec la seule implémentation déterministe ; l'implémentation réelle et le choix par configuration (c2) viennent au Final.
+
+### Synthèse
+
+| Feature | Critères retenus au MVP | Critères au Final |
+|---|---|---|
+| ENG-ADR | c1, c2, c3 | c4, c5 |
+| SYS-BACKUP | c2, c3 | c1, c4, c5 |
+| AI-NODE | c1, c3, c8 | c2, c4, c5, c6, c7 |
+| **Total** | **8 critères** | |
+
+Une feature n'est comptée dans le total livré que quand **tous** ses critères sont observables ([FEATURE_SELECTION.md §7](FEATURE_SELECTION.md#7-règles-de-gestion-de-la-sélection)). Au MVP, ces 8 critères constituent le **progrès observable** sur les trois features engagées.

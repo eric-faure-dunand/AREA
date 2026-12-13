@@ -1,0 +1,10 @@
+{
+  "app": {
+    "name": "AREA"
+  },
+  "language": {
+    "label": "Langue",
+    "fr": "Français",
+    "en": "English"
+  }
+}

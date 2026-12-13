@@ -11,10 +11,13 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "api:generate": "npx --yes openapi-typescript@7.13.0 mock/openapi.yaml -o src/api/schema.d.ts",
+    "mock": "npx --yes @stoplight/prism-cli@5.16.0 mock mock/openapi.yaml --port 4010"
   },
   "dependencies": {
     "i18next": "^27.2.12",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3"

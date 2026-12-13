@@ -29,7 +29,7 @@
 | SEC-CRYPTO : inventaire des données sensibles et conception du chiffrement (SC-1, SC-2) | Avancement prévu au MVP pour la feature de secours | [#144](https://github.com/eric-faure-dunand/AREA/issues/144), [SEC_CRYPTO.md](../../features/SEC_CRYPTO.md), [ADR-006](../../architecture/decisions/ADR-006-chiffrement-des-jetons.md) |
 | Changements significatifs depuis le Plan | Partie 2 de l'analyse du plan | [#138](https://github.com/eric-faure-dunand/AREA/issues/138), [MVP_PLAN_REVIEW.md](../MVP_PLAN_REVIEW.md) §2 |
 
-Le travail du Milestone 2 est sur la branche `157-client-web-mvp`.
+Le travail du Milestone 2 est dans la PR [#184](https://github.com/eric-faure-dunand/AREA/pull/184) (branche `157-client-web-mvp`).
 
 ## 2. Décisions que je défends
 

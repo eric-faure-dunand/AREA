@@ -88,3 +88,21 @@ button {
 .form-alert--success {
   color: var(--color-success);
 }
+
+.provider-links {
+  display: grid;
+  gap: var(--space-small);
+  padding: 0;
+  list-style: none;
+}
+
+.provider-links .button {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.session-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+}

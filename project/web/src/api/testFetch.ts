@@ -8,6 +8,13 @@ export interface FetchCall {
 
 type Responder = (call: FetchCall) => Response;
 
+export const TEST_USER = {
+  id: "3f6c1c2e",
+  email: "ada@example.com",
+  username: "ada",
+  identities: [],
+};
+
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -17,6 +24,13 @@ export function jsonResponse(body: unknown, status = 200): Response {
 
 export function emptyResponse(status = 204): Response {
   return new Response(null, { status });
+}
+
+export function anonymousResponder(call: FetchCall): Response {
+  if (call.path === "/api/auth/providers") {
+    return jsonResponse([{ id: "google", name: "Google" }]);
+  }
+  return jsonResponse({ code: "UNAUTHENTICATED" }, 401);
 }
 
 async function toFetchCall(

@@ -6,5 +6,20 @@
     "label": "Langue",
     "fr": "Français",
     "en": "English"
+  },
+  "errors": {
+    "UNKNOWN": "Une erreur inattendue est survenue. Réessayez.",
+    "NETWORK": "Le serveur est injoignable. Vérifiez votre connexion.",
+    "VALIDATION_ERROR": "Certains champs sont invalides.",
+    "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
+    "SESSION_EXPIRED": "Votre session a expiré. Reconnectez-vous.",
+    "EMAIL_TAKEN": "Cette adresse e-mail est déjà utilisée.",
+    "USERNAME_TAKEN": "Ce nom d’utilisateur est déjà pris.",
+    "TOKEN_INVALID": "Ce lien de confirmation n’est pas valide.",
+    "TOKEN_EXPIRED": "Ce lien de confirmation a expiré.",
+    "INVALID_CREDENTIALS": "Identifiant ou mot de passe incorrect.",
+    "ACCOUNT_NOT_CONFIRMED": "Votre compte n’est pas encore confirmé.",
+    "OIDC_FAILED": "La connexion avec ce fournisseur a échoué.",
+    "ACCOUNT_EXISTS_WITH_EMAIL": "Un compte existe déjà avec cette adresse e-mail. Connectez-vous avec votre mot de passe."
   }
 }

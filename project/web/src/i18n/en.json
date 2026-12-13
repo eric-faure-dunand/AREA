@@ -6,5 +6,20 @@
     "label": "Language",
     "fr": "Français",
     "en": "English"
+  },
+  "errors": {
+    "UNKNOWN": "Something went wrong. Please try again.",
+    "NETWORK": "The server cannot be reached. Check your connection.",
+    "VALIDATION_ERROR": "Some fields are invalid.",
+    "UNAUTHENTICATED": "Your session has expired. Please sign in again.",
+    "SESSION_EXPIRED": "Your session has expired. Please sign in again.",
+    "EMAIL_TAKEN": "This email address is already used.",
+    "USERNAME_TAKEN": "This username is already taken.",
+    "TOKEN_INVALID": "This confirmation link is not valid.",
+    "TOKEN_EXPIRED": "This confirmation link has expired.",
+    "INVALID_CREDENTIALS": "Wrong identifier or password.",
+    "ACCOUNT_NOT_CONFIRMED": "Your account is not confirmed yet.",
+    "OIDC_FAILED": "Signing in with this provider failed.",
+    "ACCOUNT_EXISTS_WITH_EMAIL": "An account already exists with this email address. Sign in with your password."
   }
 }

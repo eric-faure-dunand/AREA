@@ -1,23 +1,43 @@
+import type { components } from "./schema";
+
 export const NETWORK_ERROR = "NETWORK";
 export const UNKNOWN_ERROR = "UNKNOWN";
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; code: string };
+export type ErrorDetail = components["schemas"]["ErrorDetail"];
+
+export interface ApiFailure {
+  ok: false;
+  code: string;
+  details: ErrorDetail[];
+}
+
+export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
 
 interface ApiCallResponse<T> {
   data?: T;
   error?: unknown;
 }
 
-export function readErrorCode(error: unknown): string {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) {
-    return error.code;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isErrorDetail(value: unknown): value is ErrorDetail {
+  return isRecord(value);
+}
+
+export function toFailure(error: unknown): ApiFailure {
+  if (!isRecord(error) || typeof error.code !== "string") {
+    return { ok: false, code: UNKNOWN_ERROR, details: [] };
   }
-  return UNKNOWN_ERROR;
+  const details = Array.isArray(error.details)
+    ? error.details.filter(isErrorDetail)
+    : [];
+  return { ok: false, code: error.code, details };
+}
+
+function networkFailure(): ApiFailure {
+  return { ok: false, code: NETWORK_ERROR, details: [] };
 }
 
 async function settle<T>(
@@ -35,13 +55,13 @@ export async function requestData<T>(
 ): Promise<ApiResult<T>> {
   const response = await settle(call);
   if (response === null) {
-    return { ok: false, code: NETWORK_ERROR };
+    return networkFailure();
   }
   if (response.error !== undefined) {
-    return { ok: false, code: readErrorCode(response.error) };
+    return toFailure(response.error);
   }
   if (response.data === undefined) {
-    return { ok: false, code: UNKNOWN_ERROR };
+    return toFailure(null);
   }
   return { ok: true, data: response.data };
 }
@@ -51,10 +71,10 @@ export async function requestWithoutData(
 ): Promise<ApiResult<null>> {
   const response = await settle(call);
   if (response === null) {
-    return { ok: false, code: NETWORK_ERROR };
+    return networkFailure();
   }
   if (response.error !== undefined) {
-    return { ok: false, code: readErrorCode(response.error) };
+    return toFailure(response.error);
   }
   return { ok: true, data: null };
 }

@@ -33,6 +33,7 @@ describe("login", () => {
     expect(await login("ada", "wrong")).toEqual({
       ok: false,
       code: "INVALID_CREDENTIALS",
+      details: [],
     });
   });
 });
@@ -48,7 +49,35 @@ describe("register", () => {
       locale: "fr",
     });
 
-    expect(result).toEqual({ ok: false, code: "UNKNOWN" });
+    expect(result).toEqual({ ok: false, code: "UNKNOWN", details: [] });
+  });
+});
+
+describe("register field errors", () => {
+  it("keeps the field details of a validation error", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        {
+          code: "VALIDATION_ERROR",
+          message: "invalid body",
+          details: [{ field: "email", rule: "EMAIL_INVALID" }],
+        },
+        400,
+      ),
+    );
+
+    const result = await register({
+      email: "not-an-email",
+      username: "ada",
+      password: "correct horse",
+      locale: "en",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: "VALIDATION_ERROR",
+      details: [{ field: "email", rule: "EMAIL_INVALID" }],
+    });
   });
 });
 
@@ -59,7 +88,11 @@ describe("fetchCurrentUser", () => {
       vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
     );
 
-    expect(await fetchCurrentUser()).toEqual({ ok: false, code: "NETWORK" });
+    expect(await fetchCurrentUser()).toEqual({
+      ok: false,
+      code: "NETWORK",
+      details: [],
+    });
   });
 });
 

@@ -1,6 +1,8 @@
 # Besoins du client web envers le serveur
 
 > **Statut : proposition de l'équipe web (Florent, Soha), à valider avec Eric et Ana.** Routes que le web prévoit d'appeler ; le serveur peut en changer les noms, il suffit de nous prévenir. Les décisions internes au serveur sont en section 11. Le contrat final est l'OpenAPI (#164).
+>
+> **Liste des endpoints du MVP ([#163](https://github.com/eric-faure-dunand/AREA/issues/163)) :** les tableaux des sections 3 à 7 listent aussi les routes que le **mobile** appelle (colonne « Client »). Toutes les routes marquées **MVP** sont à décrire dans l'OpenAPI (#164), réponses d'erreur comprises, et à vérifier par #166.
 
 **Quand** : MVP = nécessaire au 18/12 (hypothèses de [MVP_SCOPE.md](../management/MVP_SCOPE.md)) ; Final = après.
 
@@ -34,30 +36,34 @@ Forme d'erreur, identique sur toutes les routes :
 - `code` : liste fermée, déclarée dans l'OpenAPI par route.
 - `details` : facultatif ; un élément par champ (formulaire) ou par problème (workflow), tous à la fois si possible.
 
-Statuts traités par le web : `400`, `401` (retour à la connexion), `403`, `404`, `409`, `422` (workflow invalide), `5xx`.
+Statuts traités par le web et le mobile : `400`, `401` (retour à la connexion), `403`, `404`, `409`, `422` (workflow invalide), `5xx`.
+
+Erreurs communes, à décrire dans l'OpenAPI sans être répétées dans chaque tableau : toute route **privée** peut répondre `401 UNAUTHENTICATED` (session absente ou expirée) ; toute route peut répondre `400 VALIDATION_ERROR` si le corps ou les paramètres sont mal formés, et `500 INTERNAL_ERROR`. Les routes publiques sont `POST /api/auth/register`, `/confirm`, `/confirm/resend`, `/login`, `/token`, `GET /api/auth/providers`, `GET /api/auth/oidc/…` et `GET /about.json`.
 
 ## 3. Comptes et session
 
-| Route | Envoyé | Réponse | Erreurs | Quand | Tâche |
-|---|---|---|---|---|---|
-| `POST /api/auth/register` | `{ email, username, password, locale }` | `201 { id, email }` | `400 VALIDATION_ERROR` ; `409 EMAIL_TAKEN` ; `409 USERNAME_TAKEN` | MVP | U12 |
-| `POST /api/auth/confirm` | `{ token }` | `204` | `400 TOKEN_INVALID` ; `400 TOKEN_EXPIRED` | MVP | U12 |
-| `POST /api/auth/confirm/resend` | `{ email }` | `202` | — | MVP | U12 |
-| `POST /api/auth/login` | `{ identifier, password }` | `200 { user }` + session (Q1) | `401 INVALID_CREDENTIALS` ; `403 ACCOUNT_NOT_CONFIRMED` | MVP | U12, WC6 |
-| `POST /api/auth/token` | prolongation de session (Q3) | session prolongée | `401 SESSION_EXPIRED` | MVP | WC6 |
-| `POST /api/auth/logout` | — | `204` | — | MVP | U12 |
-| `GET /api/me` | — | `200 { id, email, username, identities: [{ provider }] }` | `401` | MVP | WC4 |
-| `GET /api/auth/providers` | — | `200 [{ id, name }]` | — | MVP | U12 |
-| `GET /api/auth/oidc/{provider}/start?returnTo=…` | navigation du navigateur | redirection vers le fournisseur, retour sur `/auth/callback` (section 8) | `OIDC_FAILED` ; `ACCOUNT_EXISTS_WITH_EMAIL` | MVP si OIDC au MVP | U12 |
-| `GET /api/me/identities` | — | `200 [{ provider, linkedAt }]` | — | Final | U13 |
-| `POST /api/me/identities/{provider}` | `{ returnTo }` | `200 { authorizationUrl }` | `409 IDENTITY_ALREADY_LINKED` | Final | U13 |
-| `DELETE /api/me/identities/{provider}` | — | `204` | `409 LAST_LOGIN_METHOD` | Final | U13 |
+| Route | Client | Envoyé | Réponse | Erreurs | Quand | Tâche |
+|---|---|---|---|---|---|---|
+| `POST /api/auth/register` | Web, mobile | `{ email, username, password, locale }` | `201 { id, email }` | `400 VALIDATION_ERROR` ; `409 EMAIL_TAKEN` ; `409 USERNAME_TAKEN` | MVP | U12, M6 |
+| `POST /api/auth/confirm` | Web | `{ token }` | `204` | `400 TOKEN_INVALID` ; `400 TOKEN_EXPIRED` | MVP | U12 |
+| `POST /api/auth/confirm/resend` | Web, mobile | `{ email }` | `202` | — | MVP | U12, M6 |
+| `POST /api/auth/login` | Web, mobile | `{ identifier, password }` | `200 { user }` + session (Q1) | `401 INVALID_CREDENTIALS` ; `403 ACCOUNT_NOT_CONFIRMED` | MVP | U12, WC6, M7 |
+| `POST /api/auth/token` | Web, mobile | prolongation de session (Q3) | session prolongée | `401 SESSION_EXPIRED` | MVP | WC6, M7 |
+| `POST /api/auth/logout` | Web, mobile | — | `204` | — | MVP | U12, M7 |
+| `GET /api/me` | Web, mobile | — | `200 { id, email, username, identities: [{ provider }] }` | `401` | MVP | WC4 |
+| `GET /api/auth/providers` | Web, mobile | — | `200 [{ id, name }]` | — | MVP | U12, M8 |
+| `GET /api/auth/oidc/{provider}/start?returnTo=…` | Web, mobile | navigation du navigateur | redirection vers le fournisseur, retour sur `/auth/callback` (section 8) | `OIDC_FAILED` ; `ACCOUNT_EXISTS_WITH_EMAIL` | MVP | U12, M8 |
+| `GET /api/me/identities` | Web | — | `200 [{ provider, linkedAt }]` | — | MVP | U13 |
+| `POST /api/me/identities/{provider}` | Web | `{ returnTo }` | `200 { authorizationUrl }` | `409 IDENTITY_ALREADY_LINKED` | MVP | U13 |
+| `DELETE /api/me/identities/{provider}` | Web | — | `204` | `409 LAST_LOGIN_METHOD` | MVP | U13 |
 
-`locale` : langue de l'email de confirmation (L11). Besoin web (WC6) : aucun jeton de session lisible par le JavaScript de la page (Q1 à Q3).
+`locale` : langue de l'email de confirmation (L11). Besoin web (WC6) : aucun jeton de session lisible par le JavaScript de la page (Q1 à Q3). Besoin mobile (M7) : une session conservée dans le stockage sécurisé du téléphone. Le mécanisme de session des deux clients **n'est pas encore décidé** (Q1, Q3) : les routes `login`, `token` et `logout` sont listées, leur forme exacte dépend de cette décision.
+
+**Connexion OIDC depuis le mobile (M8) :** le mobile ouvre la même route de démarrage dans le navigateur du système, puis revient dans l'application par un lien vers l'application. La façon dont il récupère ensuite sa session (route d'échange, code à usage unique, PKCE) **n'est pas encore décidée** (Q12).
 
 ## 4. Catalogue : `GET /about.json`
 
-Public. MVP. Utilisé par WC7, WB3, WB5, WB6, WB7, C11.
+Public. MVP. Client : web et mobile. Utilisé par WC7, WB3, WB5, WB6, WB7, C11 (web), et par M3 (test de l'adresse du serveur) et M13 (services) côté mobile. Erreurs : seulement les erreurs communes (section 2).
 
 ```json
 {
@@ -104,13 +110,15 @@ Public. MVP. Utilisé par WC7, WB3, WB5, WB6, WB7, C11.
 
 ## 5. Services de l'utilisateur
 
-| Route | Envoyé | Réponse | Erreurs | Quand | Tâche |
-|---|---|---|---|---|---|
-| `GET /api/services` | — | `200 [{ serviceId, status, account }]` ; `status` : `connected`, `not_connected`, `reconnect_required`, `not_required` | `401` | MVP | C11, WB3 |
-| `POST /api/services/{serviceId}/connect` | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` | MVP | C11 |
-| `DELETE /api/services/{serviceId}` | — | `204` | `404 UNKNOWN_SERVICE` | Final | C11 |
+| Route | Client | Envoyé | Réponse | Erreurs | Quand | Tâche |
+|---|---|---|---|---|---|---|
+| `GET /api/services` | Web, mobile | — | `200 [{ serviceId, status, account }]` ; `status` : `connected`, `not_connected`, `reconnect_required`, `not_required` | `401` | MVP | C11, WB3, M13 |
+| `POST /api/services/{serviceId}/connect` | Web, mobile | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` | MVP | C11, M14 |
+| `DELETE /api/services/{serviceId}` | Web | — | `204` | `404 UNKNOWN_SERVICE` | Final | C11 |
 
-Retour après autorisation : page `returnTo` (section 8), avec le service connecté ou `ACCESS_DENIED` / `CONNECTION_FAILED`.
+Retour après autorisation : page `returnTo` (section 8), avec le service connecté ou `ACCESS_DENIED` / `CONNECTION_FAILED`. Depuis le mobile, le retour se fait par un lien vers l'application (M14).
+
+Au MVP, la connexion d'un service est aussi possible depuis le mobile ; seule la déconnexion (`DELETE`) reste au Final.
 
 ## 6. Workflows
 
@@ -134,15 +142,15 @@ Contraintes côté builder : identifiants de nœuds stables (Q6), branche vide p
 
 ### 6.2 Routes
 
-| Route | Envoyé | Réponse | Erreurs | Quand | Tâche |
-|---|---|---|---|---|---|
-| `GET /api/workflows` | — | `200 [{ id, name, enabled, state, pausedReason, triggerComponent, reactionCount, lastRun, updatedAt }]` | `401` | MVP | WC8 |
-| `POST /api/workflows` | `{ name, definition }` | `201` + workflow | `400 VALIDATION_ERROR` ; `422 WORKFLOW_INVALID` | MVP | WB8, WB10 |
-| `GET /api/workflows/{id}` | — | `200 { id, name, enabled, state, definition, updatedAt }` | `404 WORKFLOW_NOT_FOUND` | MVP | WB2 |
-| `PUT /api/workflows/{id}` | `{ name, definition }` | `200` + workflow | `404` ; `422 WORKFLOW_INVALID` | MVP | WB8, WC9 |
-| `PATCH /api/workflows/{id}` | `{ enabled }` | `200` + workflow | `404` ; `409 SERVICE_NOT_CONNECTED` (Q8) | MVP | WC8 |
-| `DELETE /api/workflows/{id}` | — | `204` | `404` | MVP | WC8 |
-| `POST /api/workflows/validate` | `{ definition }` | `200` | `422 WORKFLOW_INVALID` | Souhaitable (Q9) | WB8 |
+| Route | Client | Envoyé | Réponse | Erreurs | Quand | Tâche |
+|---|---|---|---|---|---|---|
+| `GET /api/workflows` | Web, mobile | — | `200 [{ id, name, enabled, state, pausedReason, triggerComponent, reactionCount, lastRun, updatedAt }]` | `401` | MVP | WC8, M9 |
+| `POST /api/workflows` | Web | `{ name, definition }` | `201` + workflow | `400 VALIDATION_ERROR` ; `422 WORKFLOW_INVALID` | MVP | WB8, WB10 |
+| `GET /api/workflows/{id}` | Web | — | `200 { id, name, enabled, state, definition, updatedAt }` | `404 WORKFLOW_NOT_FOUND` | MVP | WB2 |
+| `PUT /api/workflows/{id}` | Web | `{ name, definition }` | `200` + workflow | `404` ; `422 WORKFLOW_INVALID` | MVP | WB8, WC9 |
+| `PATCH /api/workflows/{id}` | Web, mobile | `{ enabled }` | `200` + workflow | `404` ; `409 SERVICE_NOT_CONNECTED` (Q8) | MVP | WC8, M10 |
+| `DELETE /api/workflows/{id}` | Web | — | `204` | `404` | MVP | WC8 |
+| `POST /api/workflows/validate` | Web | `{ definition }` | `200` | `422 WORKFLOW_INVALID` | MVP | WB8 |
 
 Duplication (WC9) : `GET` puis `POST`, pas de route dédiée.
 
@@ -168,10 +176,10 @@ Par élément de `details` : `nodeId` (absent si global), `field` si un paramèt
 
 Final pour le web (WC10) ; MVP pour le mobile (M11 de [MOBILE_CLIENT_TASKS.md](tasks/MOBILE_CLIENT_TASKS.md)).
 
-| Route | Réponse | Erreurs |
-|---|---|---|
-| `GET /api/workflows/{id}/runs?limit=20&cursor=…` | `200 { items: [{ id, status, startedAt, finishedAt }], nextCursor }` ; `status` : `running`, `succeeded`, `failed` | `404` |
-| `GET /api/runs/{runId}` | `200 { id, workflowId, status, startedAt, finishedAt, steps }` | `404 RUN_NOT_FOUND` |
+| Route | Client | Réponse | Erreurs | Quand |
+|---|---|---|---|---|
+| `GET /api/workflows/{id}/runs?limit=20&cursor=…` | Mobile (M11) ; web au Final (WC10) | `200 { items: [{ id, status, startedAt, finishedAt }], nextCursor }` ; `status` : `running`, `succeeded`, `failed` | `404` | MVP |
+| `GET /api/runs/{runId}` | Mobile (M11) ; web au Final (WC10) | `200 { id, workflowId, status, startedAt, finishedAt, steps }` | `404 RUN_NOT_FOUND` | MVP |
 
 `steps[]` : `{ nodeId, status, branch, outputs, error }`
 - `status` : `succeeded`, `failed`, `not_reached`
@@ -186,7 +194,7 @@ Final pour le web (WC10) ; MVP pour le mobile (M11 de [MOBILE_CLIENT_TASKS.md](t
 | `/confirm` | Lien de l'email de confirmation | `token`, puis `POST /api/auth/confirm` |
 | `/auth/callback` | Retour OIDC | `status=ok&returnTo=…` ou `error=…` |
 | `/services` (ou `returnTo`) | Retour de connexion d'un service | `connected=…` ou `error=…&service=…` |
-| `/settings` (ou `returnTo`) | Retour de liaison d'un fournisseur (Final) | `linked=…` ou `error=…` |
+| `/settings` (ou `returnTo`) | Retour de liaison d'un fournisseur (MVP, #163) | `linked=…` ou `error=…` |
 
 `returnTo` : toujours un chemin relatif de l'application.
 
@@ -220,9 +228,10 @@ Une route décrite dans l'OpenAPI suffit pour commencer (serveur factice).
 | Q6 | Qui crée les identifiants de nœuds (`node_N`), et restent-ils identiques après enregistrement ? |
 | Q7 | Forme des valeurs de paramètres, notamment un nombre contenant une référence ? |
 | Q8 | Activation refusée si un service nécessaire n'est pas connecté ? |
-| Q9 | Validation appelable sans enregistrer (`POST /api/workflows/validate`) ? |
+| Q9 | ~~Validation appelable sans enregistrer (`POST /api/workflows/validate`) ?~~ **Décidé (#163) : oui, au MVP.** |
 | Q10 | Nom du service et port du serveur dans Docker Compose ; autres chemins à transmettre (interface OpenAPI…) ? |
 | Q11 | Le proxy du conteneur web pose-t-il problème (adresses de retour Google et Discord, liens vers les pages de la section 8) ? |
+| Q12 | Comment le mobile récupère-t-il sa session après la connexion OIDC (route d'échange, code à usage unique, PKCE) ? |
 
 ## 12. Répartition web
 

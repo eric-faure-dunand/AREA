@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 // (LANG-3). Les textes traduits arrivent avec la mise en place de l'i18n (L3).
 const PRODUCT_NAME = "AREA";
 
-/** Écran d'accueil provisoire, remplacé par la navigation (M5). */
+/** Écran d'accueil, affiché à un utilisateur non connecté. */
 export function HomeScreen() {
   return (
     <View style={styles.container}>

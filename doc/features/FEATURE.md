@@ -176,14 +176,14 @@ Total des features et transverses : **119 points d'effort**. L'écart entre memb
 
 | Feature | Critères observables au MVP | Points |
 |---|---|---|
-| ENG-ADR | c1 à c4 (ADR committés, datés, avec statut) | 1 |
-| SYS-BACKUP | c1 à c4 (sauvegarde, restauration, perte maximale) | 2 |
-| AI-NODE | c1, c2, c3, c8 (abstraction, déterministe, clés déclarées) | 3 |
+| ENG-ADR | c1 à c3 (3 ADR dont le moteur, contenu complet, alternatives rejetées pour ce projet) | 1 |
+| SYS-BACKUP | c2, c3 (restauration en une commande, démontrée après destruction) | 2 |
+| AI-NODE | c1, c3, c8 (nœud dans un workflow, déterministe reproductible, clés déclarées) | 3 |
 | SEC-CRYPTO | c1 (dump avant) et conception ; feature de secours si AI-NODE est en retard | progrès |
 | ENG-RETRY | c1, c2, c6 (reprises bornées sans broker, configuration) | progrès |
 | AI-EVAL | Conception validée (AE-1) | progrès |
 
-Total engagé : **6 points** (ENG-ADR, SYS-BACKUP, AI-NODE) pour 4 requis. Décision, justification et plan de secours : [MVP_FEATURES.md](MVP_FEATURES.md) (#142). Les critères précis sont choisis dans #143.
+Total engagé : **6 points** (ENG-ADR, SYS-BACKUP, AI-NODE) pour 4 requis. Décision, justification et plan de secours : [MVP_FEATURES.md](MVP_FEATURES.md) (#142). Les critères retenus, et ceux reportés au Final, sont détaillés dans [MVP_FEATURES.md §6](MVP_FEATURES.md#6-critères-visés-au-mvp) (#143).
 
 ## 7. Risques
 

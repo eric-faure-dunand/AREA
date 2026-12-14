@@ -10,6 +10,8 @@ API_CONTAINER="area-web-test-api"
 API_ALIAS="api"
 API_PORT=4010
 API_ROOT="$(mktemp -d)"
+APK_ROOT="$(mktemp -d)"
+APK_CONTENT="area-test-apk"
 USER_JSON='{"id":"1","email":"ada@example.com","username":"ada","identities":[]}'
 CONTAINER_PORT=8080
 HOST_PORT="${HOST_PORT:-8080}"
@@ -30,7 +32,7 @@ cleanup() {
 
 remove_api_root() {
   cleanup
-  rm -rf "$API_ROOT"
+  rm -rf "$API_ROOT" "$APK_ROOT"
 }
 trap remove_api_root EXIT
 
@@ -52,8 +54,11 @@ printf '%s' "$USER_JSON" >"$API_ROOT/api/me"
 docker run -d --name "$API_CONTAINER" --network "$NETWORK" \
   --network-alias "$API_ALIAS" -v "$API_ROOT:/srv:ro" \
   busybox:1.37 httpd -f -p "$API_PORT" -h /srv >/dev/null
+printf '%s' "$APK_CONTENT" >"$APK_ROOT/client.apk"
+chmod 755 "$APK_ROOT"
+chmod 644 "$APK_ROOT/client.apk"
 docker run -d --name "$CONTAINER" --network "$NETWORK" \
-  -p "${HOST_PORT}:${CONTAINER_PORT}" \
+  -p "${HOST_PORT}:${CONTAINER_PORT}" -v "$APK_ROOT:/apk:ro" \
   -e API_UPSTREAM="http://${API_ALIAS}:${API_PORT}" "$IMAGE" >/dev/null
 
 wait_for "$BASE_URL/"
@@ -63,6 +68,11 @@ curl -fsSI "$BASE_URL/" | grep -qi "content-security-policy: default-src 'self';
   || fail "l'en-tête Content-Security-Policy est absent"
 curl -fsS "$BASE_URL/login" | grep -q '<div id="root">' \
   || fail "une route de l'application ne renvoie pas index.html"
+
+[ "$(curl -fsS "$BASE_URL/client.apk")" = "$APK_CONTENT" ] \
+  || fail "/client.apk n'est pas servi depuis le volume /apk"
+curl -fsSI "$BASE_URL/client.apk" | grep -qi "content-type: application/vnd.android.package-archive" \
+  || fail "/client.apk n'a pas le type d'une application Android"
 
 wait_for "$BASE_URL/api/me"
 curl -fsS "$BASE_URL/api/me" | grep -q '"username"' \
@@ -75,4 +85,4 @@ docker stop -t "$STOP_TIMEOUT_SECONDS" "$CONTAINER" >/dev/null
 exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$CONTAINER")"
 [ "$exit_code" = "0" ] || fail "arrêt non propre (code de sortie $exit_code)"
 
-echo "OK : conteneur web servi avec la CSP, routes et /api relayés, non-root, arrêt propre"
+echo "OK : conteneur web servi avec la CSP, routes, /api et /client.apk servis, non-root, arrêt propre"

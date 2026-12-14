@@ -1,7 +1,7 @@
 # Contribution de Florent (membre 5)
 
 - **Rôle :** client web (avec Soha), responsable de la feature SEC-CRYPTO
-- **Mise à jour :** 13/12/2026, Sprint 3
+- **Mise à jour :** 14/12/2026, Sprint 3
 - **Issue :** [#173](https://github.com/eric-faure-dunand/AREA/issues/173)
 
 ## 1. Ce que j'ai fait
@@ -24,12 +24,13 @@
 | Écrans de compte et session (U12, L9, WC6) | Écrans exigés au MVP ; aucun jeton lisible par la page | `project/web/src/pages/`, `src/hooks/useSession.tsx` |
 | Tests fonctionnels avec axe sur chaque page (B1) | Prouver l'accessibilité et le parcours, pas seulement l'affirmer | `project/web/e2e/` |
 | Conteneur web (D4) | Client web servi dans la stack avec une CSP stricte | [#112](https://github.com/eric-faure-dunand/AREA/issues/112), `project/web/Dockerfile`, `test/testContainer.sh` |
+| Docker Compose du MVP : serveur, client web, construction de l'APK servi sur `/client.apk` | Une commande lance tout le produit (#114) | [#114](https://github.com/eric-faure-dunand/AREA/issues/114), `docker-compose.yml` |
 | CI du client web (WC2) | Lint, tests et build à chaque contribution, en attendant la CI commune | `.github/workflows/web.yml` |
 | ADR des clients et du builder (AD-4, WB1) | Consigner les choix du Plan (ENG-ADR) | [ADR-004](../../architecture/decisions/ADR-004-clients-web-et-mobile.md), [ADR-005](../../architecture/decisions/ADR-005-forme-du-builder.md) |
 | SEC-CRYPTO : inventaire des données sensibles et conception du chiffrement (SC-1, SC-2) | Avancement prévu au MVP pour la feature de secours | [#144](https://github.com/eric-faure-dunand/AREA/issues/144), [SEC_CRYPTO.md](../../features/SEC_CRYPTO.md), [ADR-006](../../architecture/decisions/ADR-006-chiffrement-des-jetons.md) |
 | Changements significatifs depuis le Plan | Partie 2 de l'analyse du plan | [#138](https://github.com/eric-faure-dunand/AREA/issues/138), [MVP_PLAN_REVIEW.md](../MVP_PLAN_REVIEW.md) §2 |
 
-Le travail du Milestone 2 est sur la branche `157-client-web-mvp`.
+Le travail du Milestone 2 est réparti en PR plus petites : socle du client web [#185](https://github.com/eric-faure-dunand/AREA/pull/185) (mergée le 14/12), écrans de compte [#191](https://github.com/eric-faure-dunand/AREA/pull/191), Docker Compose [#192](https://github.com/eric-faure-dunand/AREA/pull/192).
 
 ## 2. Décisions que je défends
 
@@ -41,7 +42,7 @@ Le travail du Milestone 2 est sur la branche `157-client-web-mvp`.
 
 ## 3. Relectures
 
-Aucune relecture faite pour un autre membre au 13/12. Les prochaines PR du serveur (OpenAPI, authentification) sont celles que je relirai, selon la règle de relecture croisée client / serveur de [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md#relecture).
+Aucune relecture faite pour un autre membre au 14/12. Une relecture m'est demandée sur [#187](https://github.com/eric-faure-dunand/AREA/pull/187) (modèle de workflow, Eric). Les prochaines PR du serveur (OpenAPI, authentification) sont celles que je relirai, selon la règle de relecture croisée client / serveur de [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md#relecture).
 
 ## 4. Limites et suite
 

@@ -96,5 +96,5 @@ Un seul service serveur chiffre et déchiffre, utilisé uniquement par l'accès 
 |---|---|
 | Le chiffrement se branche sur le stockage des connexions (C4, puis C8) : la forme de la colonne des jetons doit accepter la chaîne de la section 3.2 | Ana |
 | Question 1 : les jetons de session et de confirmation seront-ils stockés sous forme de hash ? Ils ne relèvent pas de SEC-CRYPTO, mais l'inventaire doit dire comment ils sont protégés | Eric, Ana |
-| Transmission des variables de la clé au conteneur serveur dans le Docker Compose (D2) et sur le serveur en ligne | Eric, Ana |
+| Transmission des variables de la clé au conteneur serveur : dans le Docker Compose ([#114](https://github.com/eric-faure-dunand/AREA/issues/114)) et sur le serveur en ligne | Florent (Compose), Eric et Ana (serveur en ligne) |
 | Les sauvegardes (SYS-BACKUP, critère c5) contiennent les jetons déjà chiffrés : rien à faire en plus si la clé n'est pas sauvegardée avec la base | Hilal |

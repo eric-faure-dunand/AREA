@@ -1,0 +1,9 @@
+node_modules
+.expo
+android
+ios
+dist
+coverage
+npm-debug.log*
+.env
+.env.*

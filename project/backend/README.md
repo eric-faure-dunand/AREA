@@ -2,7 +2,10 @@
 
 Serveur d'application d'AREA : Node.js 22, TypeScript et NestJS (choix justifié dans [BACKEND_SELECTION.md](../../doc/Backend/selection/BACKEND_SELECTION.md)).
 
-Pour l'instant, c'est un squelette. Il ne contient que la route `GET /health`, qui montre que le serveur répond : `200 {"status":"ok"}`.
+Pour l'instant, il contient :
+
+- la route `GET /health`, qui montre que le serveur répond : `200 {"status":"ok"}` ;
+- le modèle de définition d'un workflow et ses DTO de frontière (`src/workflows/`), sans route d'API pour l'instant. Le format est décrit dans [WEB_API_NEEDS.md §6.1](../../doc/Frontend/WEB_API_NEEDS.md#61-définition), et le choix de la structure est justifié dans [C12.md](../../doc/RNCP/C12.md).
 
 ## Conteneur
 
@@ -47,12 +50,18 @@ src/
 ├── main.ts              Démarrage du serveur (port, arrêt propre)
 ├── listenPort.ts        Calcul du port d'écoute à partir de PORT
 ├── app.module.ts        Module racine
-└── health/              Module « santé » : GET /health
+├── health/              Module « santé » : GET /health
+└── workflows/
+    ├── workflowDefinition.ts   Modèle d'une définition de workflow
+    └── dto/                    DTO de frontière (forme du JSON reçu)
 test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```
+
+`test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` n'est pas un test : il produit les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js`).
 
 Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
 

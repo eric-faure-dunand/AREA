@@ -116,21 +116,37 @@ Retour après autorisation : page `returnTo` (section 8), avec le service connec
 
 ### 6.1 Définition
 
-Forme que le builder sait produire (reprise de [PropositionArchi_Soha.md](../architecture/proposals/PropositionArchi_Soha.md) et [PropositionArchi_Eric.md](../architecture/proposals/PropositionArchi_Eric.md)). Le format final est celui de l'ADR du moteur (ME1) ; le builder s'y adapte.
+Format retenu par le serveur (modèle de ME2 : [workflowDefinition.ts](../../project/backend/src/workflows/workflowDefinition.ts) ; justification : [C12.md](../RNCP/C12.md)). Il remplace le premier format en graphe de nœuds reliés par `next`. La forme est **imbriquée** : le trigger, la chaîne de réactions, puis au plus une condition dont les deux branches sont des chaînes de réactions. Exemple du workflow du MVP :
 
 ```json
 {
   "version": 1,
-  "nodes": [
-    { "id": "trigger", "type": "trigger", "component": "nasa_apod_published", "params": {}, "next": "node_1" },
-    { "id": "node_1", "type": "condition", "left": "{{ trigger.media_type }}", "operator": "equals", "right": "image", "onTrue": "node_2", "onFalse": "node_3" },
-    { "id": "node_2", "type": "reaction", "component": "discord_send_message", "params": { "text": "🔭 {{ trigger.title }}" }, "next": null },
-    { "id": "node_3", "type": "reaction", "component": "discord_send_message", "params": { "text": "🎬 {{ trigger.title }} {{ trigger.url }}" }, "next": null }
-  ]
+  "trigger": { "id": "trigger", "type": "trigger", "component": "nasa_apod_published", "params": {} },
+  "reactions": [],
+  "condition": {
+    "id": "node_1", "type": "condition",
+    "left": "{{ trigger.media_type }}", "operator": "equals", "right": "image",
+    "onTrue": [
+      { "id": "node_2", "type": "reaction", "component": "discord_send_message", "params": { "text": "🔭 {{ trigger.title }}", "image_url": "{{ trigger.url }}" } }
+    ],
+    "onFalse": [
+      { "id": "node_3", "type": "reaction", "component": "discord_send_message", "params": { "text": "🎬 {{ trigger.title }} {{ trigger.url }}" } }
+    ]
+  }
 }
 ```
 
-Contraintes côté builder : identifiants de nœuds stables (Q6), branche vide possible, nombre de réactions non borné, forme des valeurs de paramètres connue (Q7).
+| Champ | Règle |
+|---|---|
+| `version` | `1` |
+| `trigger` | Le nœud de départ, toujours d'identifiant `trigger` |
+| `reactions` | Réactions exécutées dans l'ordre avant la condition (toutes, s'il n'y a pas de condition) ; liste éventuellement vide, **sans maximum** |
+| `condition` | `null` (clé toujours présente) ou une condition à deux successeurs `onTrue` et `onFalse` : deux listes de réactions, vides possibles, qui terminent le workflow. Une branche ne contient jamais de condition |
+| `id` des autres nœuds | `node_N` (`node_1`, `node_2`…), utilisé dans les références `{{ node_N.clé }}` |
+| `params` | Valeurs **en texte uniquement**, références `{{ nœud.clé }}` comprises ; un nombre s'écrit en texte (`"30"`) et le connecteur le convertit (réponse à Q7) |
+| `operator` | `equals`, `contains`, `greater_than`, `less_than` |
+
+Un champ inconnu (par exemple `next`) est refusé. Le builder en liste d'étapes produit directement cette forme : le trigger, les étapes, puis les deux colonnes de la condition. Contraintes restantes côté builder : identifiants de nœuds stables (Q6).
 
 ### 6.2 Routes
 
@@ -148,21 +164,20 @@ Duplication (WC9) : `GET` puis `POST`, pas de route dédiée.
 
 ### 6.3 Erreurs de validation
 
+Avec le format du §6.1, un trigger absent ou en double, une seconde condition, une condition dans une branche, un cycle ou des branches qui se rejoignent **ne peuvent pas s'écrire**. Un JSON qui ne respecte pas cette forme (champ manquant ou inconnu, type de nœud ou opérateur incorrect, paramètre qui n'est pas du texte) est refusé avant toute règle, en `400 VALIDATION_ERROR`, avec le champ fautif (par exemple `condition.onTrue.0.type`). Les règles ci-dessous portent sur le contenu d'une définition de forme correcte, en `422 WORKFLOW_INVALID`.
+
 Par élément de `details` : `nodeId` (absent si global), `field` si un paramètre est en cause, `rule` dans une liste fermée. Codes proposés :
 
 | `rule` | Cas |
 |---|---|
-| `TRIGGER_MISSING`, `MULTIPLE_TRIGGERS` | Trigger absent ou en double |
 | `NO_REACTION` | Aucune réaction |
-| `MULTIPLE_CONDITIONS`, `NESTED_CONDITION` | Plus d'une condition, condition dans une branche |
-| `INVALID_STRUCTURE` | Nœud suivant inconnu, cycle, branches qui se rejoignent |
 | `UNKNOWN_COMPONENT`, `WRONG_COMPONENT_KIND` | Composant inconnu, Action utilisée comme REAction (ou l'inverse) |
 | `PARAM_REQUIRED`, `PARAM_INVALID` | Paramètre manquant ou invalide |
 | `REFERENCE_MALFORMED` | Syntaxe `{{ … }}` incorrecte |
 | `REFERENCE_UNKNOWN_NODE`, `REFERENCE_TO_LATER_NODE`, `REFERENCE_OTHER_BRANCH` | Nœud inexistant, postérieur ou d'une autre branche |
 | `REFERENCE_UNKNOWN_KEY` | Clé non publiée par ce nœud |
 | `REFERENCE_NOT_ALLOWED` | Référence dans un paramètre qui n'en accepte pas |
-| `OPERATOR_INVALID` | Opérateur inconnu ou incompatible |
+| `OPERATOR_INVALID` | Opérateur incompatible avec les valeurs comparées (un opérateur inconnu est une erreur de forme) |
 
 ## 7. Historique des exécutions
 
@@ -218,7 +233,7 @@ Une route décrite dans l'OpenAPI suffit pour commencer (serveur factice).
 | Q4 | Le catalogue peut-il contenir les libellés `{ fr, en }` et les champs de paramètres de la section 4 ? |
 | Q5 | État et motif d'un workflow actif quand un de ses services est déconnecté ou à reconnecter ? |
 | Q6 | Qui crée les identifiants de nœuds (`node_N`), et restent-ils identiques après enregistrement ? |
-| Q7 | Forme des valeurs de paramètres, notamment un nombre contenant une référence ? |
+| Q7 | Forme des valeurs de paramètres, notamment un nombre contenant une référence ? **Répondue au §6.1** : texte uniquement |
 | Q8 | Activation refusée si un service nécessaire n'est pas connecté ? |
 | Q9 | Validation appelable sans enregistrer (`POST /api/workflows/validate`) ? |
 | Q10 | Nom du service et port du serveur dans Docker Compose ; autres chemins à transmettre (interface OpenAPI…) ? |

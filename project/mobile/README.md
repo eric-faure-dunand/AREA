@@ -24,18 +24,20 @@ Les règles appliquées par le linter sont décrites dans [CODING_STANDARDS.md](
 ```
 index.ts            point d'entrée
 src/app.tsx         composant racine
+src/api/            appels au serveur (test de connexion) et format des adresses
 src/components/     composants, dont la navigation (rootNavigator.tsx)
 src/hooks/          hooks, dont l'état de session (useSession.tsx)
+src/i18n/           textes de l'interface (strings.ts)
 src/screens/        écrans (ARCH-20)
 ```
 
-Les dossiers `api/`, `i18n/` et `styles/` sont ajoutés avec les écrans qui en ont besoin.
+Le dossier `styles/` est ajouté avec les écrans qui en ont besoin.
 
 ## Navigation
 
 Les écrans sont séparés en deux groupes selon l'état de session :
 
-- non connecté : `HomeScreen` ;
+- non connecté : `HomeScreen` et `ServerSettingsScreen` (adresse du serveur) ;
 - connecté : `WorkflowListScreen` (écran protégé).
 
 Les écrans protégés ne sont déclarés que pour un utilisateur connecté : sans session, aucune navigation ne peut les ouvrir. La session est pour l'instant simulée en mémoire ; la vraie connexion arrive avec M7.

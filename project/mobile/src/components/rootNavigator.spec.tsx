@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Pressable } from "react-native";
 
 import { SessionProvider, useSession } from "../hooks/useSession";
+import { strings } from "../i18n/strings";
 import { RootNavigator } from "./rootNavigator";
 
 // Bouton de test qui déconnecte l'utilisateur, en attendant l'écran réel (M7).
@@ -43,5 +44,17 @@ describe("RootNavigator", () => {
 
     expect(screen.queryByTestId("workflowListScreen")).not.toBeOnTheScreen();
     expect(screen.getByRole("header", { name: "AREA" })).toBeOnTheScreen();
+  });
+
+  it("opens the server settings from the home screen", async () => {
+    renderNavigator(false);
+
+    fireEvent.press(screen.getByText(strings.home.openServerSettings));
+
+    expect(
+      await screen.findByRole("header", {
+        name: strings.serverSettings.title,
+      }),
+    ).toBeOnTheScreen();
   });
 });

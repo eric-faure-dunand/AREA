@@ -1,14 +1,33 @@
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import { useSession } from "../hooks/useSession";
 import { HomeScreen } from "../screens/homeScreen";
+import { ServerSettingsScreen } from "../screens/serverSettingsScreen";
 import { WorkflowListScreen } from "../screens/workflowListScreen";
 
 /** Routes de l'application ; aucune ne prend de paramètre pour l'instant. */
-export type RootStackParamList = Record<"Home" | "WorkflowList", undefined>;
+export type RootStackParamList = Record<
+  "Home" | "ServerSettings" | "WorkflowList",
+  undefined
+>;
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+
+// Relie l'accueil à la navigation : l'écran lui-même ne dépend pas de la
+// bibliothèque de navigation, ce qui le garde simple à tester.
+function HomeRoute({
+  navigation,
+}: NativeStackScreenProps<RootStackParamList, "Home">) {
+  return (
+    <HomeScreen
+      onOpenServerSettings={() => {
+        navigation.navigate("ServerSettings");
+      }}
+    />
+  );
+}
 
 /**
  * Choisit les écrans selon l'état de session. Les écrans protégés ne sont
@@ -26,7 +45,13 @@ export function RootNavigator() {
         {isSignedIn ? (
           <Stack.Screen name="WorkflowList" component={WorkflowListScreen} />
         ) : (
-          <Stack.Screen name="Home" component={HomeScreen} />
+          <>
+            <Stack.Screen name="Home" component={HomeRoute} />
+            <Stack.Screen
+              name="ServerSettings"
+              component={ServerSettingsScreen}
+            />
+          </>
         )}
       </Stack.Navigator>
     </NavigationContainer>

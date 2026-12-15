@@ -1,0 +1,148 @@
+# Architecture du MVP
+
+Ce document décrit les composants du MVP, la façon dont ils communiquent, et le style d'architecture retenu, avec les raisons de ce choix. Il décrit l'architecture **visée au MVP** et indique, pour chaque élément, ce qui **existe déjà** sur `dev` et ce qui **reste à livrer**.
+
+Les choix de technologie (NestJS, PostgreSQL, React, React Native) sont justifiés dans [BENCHMARK.md](../BENCHMARK.md) ; la décomposition en conteneurs dans [RNCP/C7.md](../RNCP/C7.md#preuve-1--décomposition-en-conteneurs).
+
+## 1. Vue d'ensemble
+
+```mermaid
+flowchart LR
+  subgraph Utilisateur
+    B["Navigateur"]
+    P["Téléphone Android<br/>(application installée)"]
+  end
+
+  subgraph Stack["Stack Docker Compose"]
+    W["client_web<br/>nginx : build React"]
+    S["server<br/>NestJS (monolithe modulaire)<br/>API + hooks"]
+    D[("PostgreSQL")]
+    M["client_mobile<br/>build de l'APK"]
+    V[/"volume apk"/]
+  end
+
+  T["Services tiers<br/>NASA, Discord, Google,<br/>GitHub, Instagram, Open-Meteo"]
+
+  B -- "HTTP, même origine" --> W
+  W -- "relaie /api/ et /about.json" --> S
+  P -- "HTTP(S), adresse configurable" --> S
+  S -- "SQL, réseau interne" --> D
+  S -- "HTTPS : hooks et REActions" --> T
+  M -- "dépose client.apk" --> V
+  V -- "lecture seule" --> W
+  B -. "télécharge /client.apk" .-> W
+```
+
+## 2. Composants
+
+| Composant | Technologie | Rôle | État sur `dev` |
+|---|---|---|---|
+| **Serveur** (`server`) | Node.js 22, TypeScript, NestJS | **Toute la logique métier** : comptes et session, connexion aux services (OAuth2), catalogue des services, enregistrement et validation des workflows, moteur d'exécution, hooks. Expose l'API HTTP décrite en [OpenAPI](../../project/backend/openapi.yaml) | Conteneur en place ; route `/health` et modèle de workflow ([workflowDefinition.ts](../../project/backend/src/workflows/workflowDefinition.ts)) codés ; les autres modules sont à livrer |
+| **Persistance** | PostgreSQL 16 ([PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md)) | Comptes, identités, connexions aux services (jetons chiffrés), workflows (définition en JSONB), événements vus, runs et étapes | **À livrer** : pas encore dans `docker-compose.yml` ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) |
+| **Client web** (`client_web`) | React, Vite, TypeScript, servi par nginx | Parcours complet : compte, services, builder de workflows, liste et activation ; sert aussi l'APK en téléchargement | Conteneur en place ; écrans de compte en cours |
+| **Client mobile** (`client_mobile`) | React Native (Expo), TypeScript | Application Android : compte, liste des workflows, activation, historique. Le service Compose **construit l'APK**, le dépose dans le volume `apk` puis s'arrête | Build de l'APK et premiers écrans en place |
+| **Services tiers** | API externes | Sources des Actions et cibles des REActions | Hors de la stack |
+
+Les deux clients ne contiennent **aucune logique métier** : ils affichent, saisissent et appellent l'API ([CODING_STANDARDS.md](../quality/CODING_STANDARDS.md), ARCH-20 à ARCH-24).
+
+## 3. Communication entre les composants
+
+| De → vers | Moyen | Contrat |
+|---|---|---|
+| Navigateur → client web | HTTP sur le port 8081 de l'hôte | Pages du build React |
+| Client web → serveur | nginx relaie `/api/` et `/about.json` vers `server:3000` : une seule origine pour le navigateur, pas de CORS, CSP stricte | [OpenAPI](../../project/backend/openapi.yaml) |
+| Application mobile → serveur | HTTP(S) direct, à l'adresse que l'utilisateur configure dans l'application | Même OpenAPI |
+| Serveur → PostgreSQL | SQL sur le réseau interne de Compose ; la base ne publie aucun port | Schéma et migrations du serveur |
+| Serveur → services tiers | HTTPS ; jetons OAuth2 déchiffrés au moment de l'appel, clé NASA en variable d'environnement | API de chaque fournisseur, derrière l'interface commune des connecteurs (ARCH-6) |
+| `client_mobile` → `client_web` | Volume Docker `apk` (lecture seule côté web) | Fichier `client.apk` |
+
+Les clients découvrent les services, Actions et REActions disponibles par **`GET /about.json`** : rien n'est codé en dur dans les clients.
+
+### Exécution du workflow du MVP
+
+Le workflow « Photo de l'espace du jour » ([WORKFLOWS.md §6.1](../product/WORKFLOWS.md)) s'exécute **sans client ouvert** :
+
+```mermaid
+sequenceDiagram
+  participant H as Hooks (dans le serveur)
+  participant N as API NASA
+  participant DB as PostgreSQL
+  participant E as Moteur de workflow
+  participant DC as Discord
+
+  H->>N: Vérification périodique de l'APOD
+  N-->>H: APOD du jour (date, media_type, url…)
+  H->>DB: Enregistrer l'occurrence (date) si elle est nouvelle
+  alt Occurrence déjà vue
+    DB-->>H: Refus (unicité) : aucun run
+  else Nouvelle occurrence
+    H->>E: Lancer un run
+    E->>E: Condition media_type equals "image"
+    E->>DC: REAction de la branche choisie (message)
+    E->>DB: Statut du run et de chaque étape
+  end
+```
+
+## 4. Style d'architecture : monolithe modulaire
+
+### 4.1 Décision
+
+Le serveur est un **monolithe modulaire** : un seul processus NestJS, découpé en **un module par domaine** (`auth`, `users`, `serviceConnections`, `connectors`, `workflows`, `runs`, `hooks`, règle ARCH-1). La logique métier est dans les services des modules ; les modules ne se parlent que par les providers qu'ils exportent (ARCH-5).
+
+**Les hooks tournent dans ce même processus**, par un planificateur interne au module `hooks`. Il n'y a pas de processus worker séparé au MVP (section 5).
+
+Autour du serveur, les clients sont des composants séparés, déployés dans leurs propres conteneurs, qui ne communiquent avec lui que par l'API HTTP.
+
+### 4.2 Comment ce style répond au sujet
+
+| Exigence du sujet | Réponse de l'architecture |
+|---|---|
+| Toute la logique métier et les règles sont sur le serveur | Un seul serveur porte comptes, services, workflows, moteur et hooks ; les clients n'en contiennent pas |
+| Logique métier isolée derrière des abstractions (attendu final) | Modules NestJS et injection de dépendances ; connecteurs derrière une interface commune ; modèle de workflow indépendant du framework |
+| Les hooks détectent les Actions et lancent les workflows **sans client ouvert** | Les hooks tournent côté serveur, indépendamment des clients |
+| Ne pas traiter indéfiniment la même occurrence | Occurrences enregistrées dans PostgreSQL avec une contrainte d'unicité ; l'état survit à un redémarrage |
+| API décrite en OpenAPI, servie avec une interface navigable | Description du contrat dans [openapi.yaml](../../project/backend/openapi.yaml) ; interface navigable à servir par le serveur ([#165](https://github.com/eric-faure-dunand/AREA/issues/165)) |
+| Catalogue des services lisible par machine | `GET /about.json`, généré depuis les connecteurs enregistrés |
+| Clients séparés, frameworks full-stack déconseillés | Web et mobile sont des clients purs ; le web est servi par nginx, pas par le serveur |
+| Construction et lancement par Docker Compose, APK installable | Un conteneur par composant, une seule commande ([README](../../README.md#lancer-le-produit)) |
+
+### 4.3 Alternatives écartées pour ce projet
+
+| Alternative | Pourquoi elle n'est pas retenue **pour le MVP de ce projet** |
+|---|---|
+| **Micro-services** (un service par domaine) | Deux personnes portent le serveur : plusieurs services, réseaux, bases et contrats internes multiplieraient le travail d'intégration et d'exploitation sans besoin de passage à l'échelle. Les transactions entre domaines (par exemple supprimer un compte et ses jetons) deviendraient distribuées |
+| **Monolithe + worker séparé** pour les hooks | C'est ce que prévoyaient les plans (section 5). Il isole mieux les hooks, mais ajoute un processus, un second rôle de base et une coordination au démarrage. Écarté au MVP pour réduire la charge ; reste possible ensuite sans changer le code métier |
+| **Framework full-stack** (serveur qui rend aussi les pages) | Déconseillé par le sujet ; lie le cycle de vie du web à celui du serveur |
+
+### 4.4 Compromis acceptés
+
+- **Un seul processus pour l'API et les hooks** : un hook lent ou en erreur peut ralentir l'API. Les appels aux services tiers sont asynchrones, bornés par des délais, et une erreur d'un hook est isolée des autres (H4 de [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md)).
+- **Redémarrer le serveur arrête aussi les hooks** : l'état des hooks (occurrences vues, curseurs) est en base, donc la reprise après redémarrage ne crée pas de doublon.
+- **Passage à l'échelle limité** : un seul serveur. Suffisant pour le MVP ; un worker séparé ou plusieurs instances restent possibles plus tard.
+
+## 5. Décision : pas de worker séparé au MVP
+
+Plusieurs documents prévoyaient un **processus worker séparé** pour les hooks. Au MVP, l'équipe retient un **monolithe modulaire seul** : le module `hooks` tourne dans le processus du serveur.
+
+| Document | Ce qui y est écrit | À mettre à jour |
+|---|---|---|
+| [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md) (H2) | Ajouter un processus worker séparé du cycle de vie de l'API | H2 devient : planificateur des hooks dans le serveur, démarré et arrêté avec lui |
+| [CODING_STANDARDS.md](../quality/CODING_STANDARDS.md) (ARCH-7) | Le worker réutilise les modules du serveur | ARCH-7 devient : le module `hooks` utilise les autres modules par leurs exports |
+| [PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md) | Rôles PostgreSQL distincts pour l'API et le worker | Un seul rôle applicatif au MVP ; le moindre privilège entre API et hooks n'est plus séparé par rôle |
+| [BACKEND_CANDIDATES.md](../Backend/selection/BACKEND_CANDIDATES.md) (C5) | Critère « worker de hooks » comme processus séparé | Note : choix du MVP différent, critère conservé pour un découpage ultérieur |
+
+Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1), avec sa condition de révision : si les hooks gênent les temps de réponse de l'API, le module `hooks` passe dans un processus séparé qui réutilise les mêmes modules.
+
+## 6. État au regard du MVP
+
+| Élément | État sur `dev` | Issue |
+|---|---|---|
+| Serveur conteneurisé, `/health` | Fait | #110 |
+| Client web conteneurisé, relais de l'API, téléchargement de l'APK | Fait | #112 |
+| APK produit par la stack | Fait | #113 |
+| Fichier Docker Compose | Fait | #114 |
+| Description OpenAPI | Fichier commité ; le code qui le génère (`npm run openapi`) n'est pas encore sur `dev` | #164 |
+| Modèle de workflow | Fait | #118 |
+| PostgreSQL dans la stack | À livrer | #111 |
+| Modules du serveur (comptes, services, workflows, hooks, moteur) | À livrer | #119 à #128 |
+| Déploiement sur un serveur en ligne (HTTPS) | À livrer | Réponse du local manager à [#109](https://github.com/eric-faure-dunand/AREA/issues/109) ([MVP_SCOPE.md](../management/MVP_SCOPE.md)) |

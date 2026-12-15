@@ -18,7 +18,34 @@ Le produit se compose de trois parties :
 
 ## État du projet
 
-Phase **Plan** (Sprint 0) : périmètre, sélection des technologies et découpage en tâches. Les instructions d'installation et de lancement seront ajoutées une fois la stack retenue et testée (voir [README_TASKS.md](doc/managment/tasks/README_TASKS.md)).
+Phase **MVP** : la stack se construit et se lance avec Docker Compose (section suivante). Le reste des instructions du README est planifié dans [README_TASKS.md](doc/management/tasks/README_TASKS.md).
+
+## Lancer le produit
+
+**Prérequis :** Docker avec le plugin Compose (`docker compose`), un accès à Internet pour télécharger les dépendances, et les ports 8080 et 8081 libres.
+
+Depuis la racine du dépôt :
+
+```bash
+docker compose up --build
+```
+
+La commande construit et lance les trois parties. La première fois, la construction de l'application Android est longue (environ 10 minutes et 10 Go d'espace disque).
+
+| Partie | Adresse ou emplacement |
+|---|---|
+| Serveur | http://localhost:8080 (état du serveur : http://localhost:8080/health) |
+| Description de l'API (OpenAPI) | [project/backend/openapi.yaml](project/backend/openapi.yaml) |
+| Client web | http://localhost:8081 |
+| Application Android (APK) | http://localhost:8081/client.apk, à télécharger depuis le client web ; le fichier est aussi dans le volume Docker `area_apk` (`client.apk`) |
+
+Le service `client_mobile` construit l'APK, le dépose dans le volume partagé puis s'arrête : c'est normal. Le client web ne démarre qu'une fois l'APK construit ; si ce build échoue, le client web ne démarre pas. Le client web relaie `/api/` et `/about.json` vers le serveur.
+
+Pour arrêter la stack :
+
+```bash
+docker compose down
+```
 
 ## Équipe
 

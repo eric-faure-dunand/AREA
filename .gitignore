@@ -1,4 +1,4 @@
-# Environnement Python
+# Environnement Python (poc)
 .venv/
 __pycache__/
 *.pyc
@@ -14,3 +14,4 @@ __pycache__/
 .env
 *.pem
 *.key
+.vscode/settings.json

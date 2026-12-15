@@ -1,0 +1,33 @@
+{
+  "lang": {
+    "label": "Language",
+    "fr": "Français",
+    "en": "English"
+  },
+  "register": {
+    "title": "Create an account",
+    "email": "Email address",
+    "password": "Password (at least 8 characters)",
+    "submit": "Create my account",
+    "success": "Account created. Check your emails to confirm it.",
+    "errors": {
+      "EMAIL_TAKEN": "This email address is already used.",
+      "VALIDATION_ERROR": "Check the email address and the password.",
+      "NETWORK": "The server cannot be reached."
+    }
+  },
+  "services": {
+    "title": "Available services",
+    "actions": "Actions",
+    "reactions": "REActions",
+    "none": "none",
+    "loading": "Loading the catalogue…",
+    "error": "The catalogue could not be loaded."
+  },
+  "nav": {
+    "label": "Pages",
+    "register": "Sign up",
+    "list": "Builder: step list",
+    "canvas": "Builder: canvas"
+  }
+}

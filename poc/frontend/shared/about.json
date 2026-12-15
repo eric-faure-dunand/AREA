@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "nasa",
+      "name": "NASA",
+      "description": "Photo astronomique du jour (APOD).",
+      "actions": [
+        {
+          "id": "nasa_apod_published",
+          "name": "Nouvelle photo du jour",
+          "description": "Se déclenche quand le nouvel APOD est publié.",
+          "params": [],
+          "publishes": ["title", "media_type", "url", "explanation", "date"]
+        }
+      ],
+      "reactions": []
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "Issues et pull requests des dépôts surveillés.",
+      "actions": [
+        {
+          "id": "github_review_requested",
+          "name": "Review demandée",
+          "description": "Se déclenche quand une review est demandée à l'utilisateur.",
+          "params": [{ "name": "repository", "type": "string", "required": true }],
+          "publishes": ["pr_number", "pr_title", "pr_url", "author", "base_branch"]
+        }
+      ],
+      "reactions": [
+        {
+          "id": "github_comment_on_issue_or_pr",
+          "name": "Commenter une issue ou une PR",
+          "description": "Ajoute un commentaire.",
+          "params": [
+            { "name": "repository", "type": "string", "required": true },
+            { "name": "number", "type": "number", "required": true },
+            { "name": "text", "type": "string", "required": true }
+          ],
+          "publishes": ["comment_url"]
+        }
+      ]
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "description": "Messages dans un salon autorisé.",
+      "actions": [],
+      "reactions": [
+        {
+          "id": "discord_send_message",
+          "name": "Envoyer un message",
+          "description": "Envoie un message, avec une image facultative.",
+          "params": [
+            { "name": "text", "type": "string", "required": true },
+            { "name": "image_url", "type": "string", "required": false }
+          ],
+          "publishes": ["message_url"]
+        }
+      ]
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "description": "Gmail et Google Calendar.",
+      "actions": [],
+      "reactions": [
+        {
+          "id": "google_calendar_create_event",
+          "name": "Créer un événement",
+          "description": "Crée un événement dans l'agenda.",
+          "params": [
+            { "name": "title", "type": "string", "required": true },
+            { "name": "duration_minutes", "type": "number", "required": true }
+          ],
+          "publishes": ["event_url"]
+        },
+        {
+          "id": "google_gmail_send_message",
+          "name": "Envoyer un mail",
+          "description": "Envoie un mail.",
+          "params": [
+            { "name": "to", "type": "string", "required": true },
+            { "name": "subject", "type": "string", "required": true },
+            { "name": "body", "type": "string", "required": true }
+          ],
+          "publishes": ["message_id"]
+        }
+      ]
+    },
+    {
+      "id": "xss_probe",
+      "name": "Service de test (W5)",
+      "description": "<img src=x onerror=\"window.__xss = true\">",
+      "actions": [],
+      "reactions": []
+    }
+  ]
+}

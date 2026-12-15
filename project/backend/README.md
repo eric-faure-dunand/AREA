@@ -1,0 +1,119 @@
+# Serveur AREA
+
+Serveur d'application d'AREA : Node.js 22, TypeScript et NestJS (choix justifié dans [BACKEND_SELECTION.md](../../doc/Backend/selection/BACKEND_SELECTION.md)).
+
+Pour l'instant, il contient :
+
+- la route `GET /health`, qui montre que le serveur répond : `200 {"status":"ok"}` ;
+- le modèle de définition d'un workflow et ses DTO de frontière (`src/workflows/`), sans route d'API pour l'instant. Le format est décrit dans [WEB_API_NEEDS.md §6.1](../../doc/Frontend/WEB_API_NEEDS.md#61-définition), et le choix de la structure est justifié dans [C12.md](../../doc/RNCP/C12.md).
+
+## Conteneur
+
+L'image se construit depuis ce dossier, sans étape manuelle ([Dockerfile](Dockerfile)) :
+
+```bash
+docker build -t area-backend project/backend
+docker run --rm -p 3000:3000 area-backend
+curl localhost:3000/health
+```
+
+| Élément | Valeur |
+|---|---|
+| Image de base | `node:22-alpine` (image officielle) |
+| Construction | En deux étapes : compilation TypeScript, puis image d'exécution avec les seules dépendances de production |
+| Utilisateur | `node` (non-root) |
+| Port | `3000` par défaut, remplacé par la variable d'environnement `PORT` |
+| Arrêt | `docker stop` arrête le serveur proprement (SIGTERM géré, code de sortie 0) |
+
+Aucun secret n'est copié dans l'image : la configuration passe par les variables d'environnement au lancement.
+
+## Développement local
+
+Avec Node.js 22 et npm, depuis `project/backend` :
+
+| Action | Commande |
+|---|---|
+| Installer les dépendances | `npm ci` |
+| Compiler | `npm run build` |
+| Lancer le serveur | `npm start` (après `npm run build`) |
+| Lancer les tests unitaires et fonctionnels | `npm test` |
+| Tester le conteneur (Docker et curl requis) | `./test/testContainer.sh` |
+
+`npm test` compile le projet et lance les fichiers `test/**/*.spec.ts` avec le lanceur de tests intégré à Node.js (`node:test`). Jest ne peut pas charger NestJS 12 sur Node.js 22 ([BACKEND_POC.md](../../doc/Backend/selection/BACKEND_POC.md)).
+
+`test/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
+
+## Persistance
+
+Le serveur utilise Drizzle ORM avec le pilote PostgreSQL `pg`.
+[L'ADR-001](../../doc/architecture/decisions/ADR-001-drizzle-persistence.md)
+documente ce choix. La configuration de Drizzle Kit
+(`drizzle.config.ts`) pointe vers `db/schema.ts` pour le schéma et
+`db/migrations/` pour les migrations versionnées. La première migration
+crée les comptes et les identités externes.
+
+Depuis `project/backend`, Drizzle Kit génère les migrations avec
+`npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
+les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de
+connexion PostgreSQL dans la variable d'environnement `DATABASE_URL`.
+Le démarrage du serveur et `npm test` restent indépendants de PostgreSQL.
+
+### Tests d'intégration PostgreSQL
+
+Depuis `project/backend`, après `npm ci`, lancer la suite avec un
+utilisateur non-root et les binaires PostgreSQL 16 disponibles :
+
+```bash
+sh test/db/testPostgres.sh
+```
+
+Le script cherche les binaires dans `/usr/lib/postgresql/16/bin` par défaut.
+Définir `PG_BIN_DIR` si `postgres`, `initdb` et `pg_ctl` sont installés
+ailleurs. La suite démarre une instance vide sur un socket Unix privé, applique
+la migration avec Drizzle Kit et vérifie les contraintes. Le script arrête
+l'instance et supprime son répertoire temporaire à la sortie.
+
+## Boîte mail de développement
+
+Mailpit capture les messages de test localement. Depuis la racine du dépôt,
+démarrer le service et envoyer un message fictif via SMTP avec `curl` :
+
+```bash
+docker compose up -d mailpit
+sh project/backend/test/testMailpit.sh
+```
+
+Le script envoie un message à `recipient@example.test` sur
+`127.0.0.1:1025` et vérifie que son sujet apparaît dans la boîte de réception.
+Ouvrir [la boîte Mailpit](http://127.0.0.1:8025) dans le navigateur pour
+consulter le message.
+
+Le profil Compose `dev` réserve Mailpit au développement. Cibler le service
+explicitement active son profil. Les deux ports sont liés à la boucle locale
+IPv4. Laisser ce profil désactivé sur le serveur du MVP.
+
+Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
+
+## Organisation
+
+```text
+src/
+├── main.ts              Démarrage du serveur (port, arrêt propre)
+├── listenPort.ts        Calcul du port d'écoute à partir de PORT
+├── app.module.ts        Module racine
+├── health/              Module « santé » : GET /health
+└── workflows/
+    ├── workflowDefinition.ts   Modèle d'une définition de workflow
+    └── dto/                    DTO de frontière (forme du JSON reçu)
+test/
+├── listenPort.spec.ts   Tests unitaires du calcul du port
+├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
+└── testContainer.sh     Test fonctionnel du conteneur
+```
+
+`test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` n'est pas un test : il produit les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js`).
+
+Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
+
+Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.

@@ -1,0 +1,44 @@
+name: area-poc-frontend
+
+# Lance l'API factice et les quatre candidats (W1).
+# Chaque candidat est construit dans Docker puis servi en statique par nginx,
+# avec la CSP stricte de shared/nginx.conf.
+services:
+  mock-api:
+    image: node:22-alpine
+    working_dir: /srv
+    volumes:
+      - ./shared:/srv:ro
+    command: ["node", "mock-api/server.mjs"]
+
+  react:
+    build:
+      context: .
+      dockerfile: shared/web.Dockerfile
+      args: { APP: react, DIST: dist }
+    ports: ["8081:80"]
+    depends_on: [mock-api]
+
+  vue:
+    build:
+      context: .
+      dockerfile: shared/web.Dockerfile
+      args: { APP: vue, DIST: dist }
+    ports: ["8082:80"]
+    depends_on: [mock-api]
+
+  svelte:
+    build:
+      context: .
+      dockerfile: shared/web.Dockerfile
+      args: { APP: svelte, DIST: dist }
+    ports: ["8083:80"]
+    depends_on: [mock-api]
+
+  angular:
+    build:
+      context: .
+      dockerfile: shared/web.Dockerfile
+      args: { APP: angular, DIST: dist/angular/browser }
+    ports: ["8084:80"]
+    depends_on: [mock-api]

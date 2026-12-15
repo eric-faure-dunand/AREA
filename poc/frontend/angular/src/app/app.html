@@ -1,0 +1,61 @@
+<header>
+  <p class="brand">AREA · PoC Angular</p>
+  <label>
+    {{ "lang.label" | translate }}
+    <select [ngModel]="lang" (ngModelChange)="setLang($event)">
+      <option value="fr" lang="fr">{{ "lang.fr" | translate }}</option>
+      <option value="en" lang="en">{{ "lang.en" | translate }}</option>
+    </select>
+  </label>
+</header>
+<main>
+  <h1>{{ "register.title" | translate }}</h1>
+  <form (ngSubmit)="onSubmit()">
+    <label>
+      {{ "register.email" | translate }}
+      <input [(ngModel)]="email" name="email" type="email" autocomplete="email" required />
+    </label>
+    <label>
+      {{ "register.password" | translate }}
+      <input
+        [(ngModel)]="password"
+        name="password"
+        type="password"
+        autocomplete="new-password"
+        minlength="8"
+        required
+      />
+    </label>
+    <button type="submit">{{ "register.submit" | translate }}</button>
+  </form>
+  @if (result() === "OK") {
+    <p role="status" class="message-ok">{{ "register.success" | translate }}</p>
+  } @else if (result()) {
+    <p role="alert" class="message-error">{{ "register.errors." + result() | translate }}</p>
+  }
+
+  <section aria-labelledby="services-title">
+    <h2 id="services-title">{{ "services.title" | translate }}</h2>
+    @if (catalogueFailed()) {
+      <p role="alert" class="message-error">{{ "services.error" | translate }}</p>
+    } @else if (catalogue(); as current) {
+      <ul class="services">
+        @for (service of current.services; track service.id) {
+          <li>
+            <h3>{{ service.name }}</h3>
+            <!-- Texte venant du serveur : interpolé, jamais interprété comme du HTML (W5). -->
+            <p>{{ service.description }}</p>
+            <dl>
+              <dt>{{ "services.actions" | translate }}</dt>
+              <dd>{{ names(service.actions) }}</dd>
+              <dt>{{ "services.reactions" | translate }}</dt>
+              <dd>{{ names(service.reactions) }}</dd>
+            </dl>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>{{ "services.loading" | translate }}</p>
+    }
+  </section>
+</main>

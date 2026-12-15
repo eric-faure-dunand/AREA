@@ -1,0 +1,101 @@
+/* Styles communs aux prototypes de builder (W7, W8). */
+main.wide {
+  max-width: 72rem;
+}
+
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+nav a {
+  color: var(--accent);
+}
+
+nav a[aria-current="page"] {
+  font-weight: 700;
+}
+
+.step,
+.condition {
+  border: 1px solid #c4c4c4;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.step h4,
+.condition h3 {
+  margin: 0;
+}
+
+.param {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.insert,
+.step-actions,
+.add-reaction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.step-actions button,
+.insert button {
+  background: #ffffff;
+  color: var(--accent);
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+
+.canvas-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  gap: 1rem;
+}
+
+.canvas {
+  height: 36rem;
+  border: 1px solid #c4c4c4;
+  border-radius: 0.5rem;
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+pre {
+  overflow-x: auto;
+  background: #f4f4f4;
+  padding: 0.75rem;
+}
+
+/* Le lien d'attribution de React Flow échoue par défaut au contraste (2,84:1)
+   et à la taille de cible (50 x 14 px) : il est conservé mais restylé. */
+.react-flow__attribution a {
+  display: inline-block;
+  min-height: 24px;
+  padding: 4px;
+  color: var(--muted);
+}

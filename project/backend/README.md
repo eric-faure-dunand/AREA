@@ -40,6 +40,22 @@ Avec Node.js 22 et npm, depuis `project/backend` :
 
 `test/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
 
+## Persistance
+
+Le serveur utilise Drizzle ORM avec le pilote PostgreSQL `pg`.
+[L'ADR-001](../../doc/architecture/decisions/ADR-001-drizzle-persistence.md)
+documente ce choix. La configuration de Drizzle Kit
+(`drizzle.config.ts`) pointe vers `db/schema.ts` pour le schéma et
+`db/migrations/` pour les migrations versionnées. Ces fichiers seront
+ajoutés avec la première migration U3.
+
+Depuis `project/backend`, Drizzle Kit génère les migrations avec
+`npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
+les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de
+connexion PostgreSQL dans la variable d'environnement `DATABASE_URL`.
+Le démarrage du serveur et les tests existants restent indépendants de
+PostgreSQL à cette étape.
+
 ## Organisation
 
 ```text

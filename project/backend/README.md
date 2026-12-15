@@ -46,8 +46,9 @@ Le serveur utilise Drizzle ORM avec le pilote PostgreSQL `pg`.
 [L'ADR-001](../../doc/architecture/decisions/ADR-001-drizzle-persistence.md)
 documente ce choix. La configuration de Drizzle Kit
 (`drizzle.config.ts`) pointe vers `db/schema.ts` pour le schéma et
-`db/migrations/` pour les migrations versionnées. Ces fichiers seront
-ajoutés avec la première migration U3.
+`db/migrations/` pour les migrations versionnées. Le schéma définit les
+comptes et les identités externes. La première migration U3 sera générée
+à partir de ce schéma.
 
 Depuis `project/backend`, Drizzle Kit génère les migrations avec
 `npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer

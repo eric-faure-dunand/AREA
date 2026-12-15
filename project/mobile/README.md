@@ -4,7 +4,7 @@ Application Android en React Native (Expo SDK 57) et TypeScript. Choix justifié
 
 ## Prérequis
 
-Node.js 20.19 ou plus récent, et npm.
+Node.js 22.13 ou plus récent, et npm.
 
 ## Commandes
 

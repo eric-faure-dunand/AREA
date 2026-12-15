@@ -22,7 +22,7 @@ Phase **MVP** : la stack se construit et se lance avec Docker Compose (section s
 
 ## Lancer le produit
 
-**Prérequis :** Docker avec le plugin Compose (`docker compose`).
+**Prérequis :** Docker avec le plugin Compose (`docker compose`), un accès à Internet pour télécharger les dépendances, et les ports 8080 et 8081 libres.
 
 Depuis la racine du dépôt :
 
@@ -39,7 +39,7 @@ La commande construit et lance les trois parties. La première fois, la construc
 | Client web | http://localhost:8081 |
 | Application Android (APK) | http://localhost:8081/client.apk, à télécharger depuis le client web ; le fichier est aussi dans le volume Docker `area_apk` (`client.apk`) |
 
-Le service `client_mobile` construit l'APK, le dépose dans le volume partagé puis s'arrête : c'est normal. Le client web relaie `/api/` et `/about.json` vers le serveur.
+Le service `client_mobile` construit l'APK, le dépose dans le volume partagé puis s'arrête : c'est normal. Le client web ne démarre qu'une fois l'APK construit ; si ce build échoue, le client web ne démarre pas. Le client web relaie `/api/` et `/about.json` vers le serveur.
 
 Pour arrêter la stack :
 

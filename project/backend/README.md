@@ -110,6 +110,18 @@ IPv4. Laisser ce profil désactivé sur le serveur du MVP.
 
 Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
 
+## Hachage des mots de passe
+
+`PasswordModule` exporte `PasswordService` pour l'inscription locale (U4)
+et la future connexion locale (U6). Le service utilise Argon2id avec
+19 456 KiB de mémoire, deux itérations, un degré de parallélisme et un
+sel aléatoire généré par `argon2`. Le mot de passe est transmis sans
+transformation.
+
+`verify(password, passwordHash)` renvoie `false` quand le mot de passe
+ne correspond pas. Un hash invalide ou un échec de la bibliothèque
+déclenche une erreur générique sans données sensibles.
+
 ## Organisation
 
 ```text

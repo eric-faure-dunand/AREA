@@ -4,7 +4,7 @@ Application Android en React Native (Expo SDK 57) et TypeScript. Choix justifié
 
 ## Prérequis
 
-Node.js 20.19 ou plus récent, et npm.
+Node.js 22.13 ou plus récent, et npm.
 
 ## Commandes
 
@@ -24,7 +24,18 @@ Les règles appliquées par le linter sont décrites dans [CODING_STANDARDS.md](
 ```
 index.ts            point d'entrée
 src/app.tsx         composant racine
+src/components/     composants, dont la navigation (rootNavigator.tsx)
+src/hooks/          hooks, dont l'état de session (useSession.tsx)
 src/screens/        écrans (ARCH-20)
 ```
 
-Les dossiers `components/`, `hooks/`, `api/`, `i18n/` et `styles/` sont ajoutés avec les écrans qui en ont besoin.
+Les dossiers `api/`, `i18n/` et `styles/` sont ajoutés avec les écrans qui en ont besoin.
+
+## Navigation
+
+Les écrans sont séparés en deux groupes selon l'état de session :
+
+- non connecté : `HomeScreen` ;
+- connecté : `WorkflowListScreen` (écran protégé).
+
+Les écrans protégés ne sont déclarés que pour un utilisateur connecté : sans session, aucune navigation ne peut les ouvrir. La session est pour l'instant simulée en mémoire ; la vraie connexion arrive avec M7.

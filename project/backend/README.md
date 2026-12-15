@@ -73,6 +73,27 @@ ailleurs. La suite démarre une instance vide sur un socket Unix privé, appliqu
 la migration avec Drizzle Kit et vérifie les contraintes. Le script arrête
 l'instance et supprime son répertoire temporaire à la sortie.
 
+## Boîte mail de développement
+
+Mailpit capture les messages de test localement. Depuis la racine du dépôt,
+démarrer le service et envoyer un message fictif via SMTP avec `curl` :
+
+```bash
+docker compose up -d mailpit
+sh project/backend/test/testMailpit.sh
+```
+
+Le script envoie un message à `recipient@example.test` sur
+`127.0.0.1:1025` et vérifie que son sujet apparaît dans la boîte de réception.
+Ouvrir [la boîte Mailpit](http://127.0.0.1:8025) dans le navigateur pour
+consulter le message.
+
+Le profil Compose `dev` réserve Mailpit au développement. Cibler le service
+explicitement active son profil. Les deux ports sont liés à la boucle locale
+IPv4. Laisser ce profil désactivé sur le serveur du MVP.
+
+Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
+
 ## Organisation
 
 ```text

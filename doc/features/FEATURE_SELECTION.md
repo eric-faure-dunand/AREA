@@ -122,9 +122,9 @@ La décision est détaillée dans [MVP_FEATURES.md](MVP_FEATURES.md) (#142) :
 
 | Feature | Au MVP | Points comptés |
 |---|---|---|
-| ENG-ADR | **Engagée** : 3 ADR commités dont le moteur de workflow | 1 |
-| SYS-BACKUP | **Engagée** : sauvegarde planifiée et restauration en une commande | 2 |
-| AI-NODE | **Engagée** : abstraction et implémentation déterministe dans un workflow | 3 |
+| ENG-ADR | **Engagée** : 3 ADR commités dont le moteur de workflow, avec contexte, alternatives et conséquences (c1 à c3) | 1 |
+| SYS-BACKUP | **Engagée** : restauration en une commande, démontrée après destruction de données (c2, c3) | 2 |
+| AI-NODE | **Engagée** : nœud IA dans un workflow, exécutions déterministes reproductibles, clés déclarées (c1, c3, c8) | 3 |
 | SEC-CRYPTO | Progrès sans engagement (inventaire, conception) ; **feature de secours** si AI-NODE est en retard | — |
 | ENG-RETRY | Progrès sans engagement (modèle de reprise, premières reprises) | — |
 | AI-EVAL | Progrès sans engagement (cas d'usage et métrique) ; exige AI-NODE | — |

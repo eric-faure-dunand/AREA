@@ -57,45 +57,65 @@ jobs:
               const m = stateComment.body.match(new RegExp(`<!-- ${MARKER} (.*) -->`, 's'));
               if (m) state = JSON.parse(m[1]);
             }
+            for (const [login, v] of Object.entries(state.requests)) {
+              if (typeof v === 'string') state.requests[login] = { msg: v };
+            }
             async function save() {
               const body = `<!-- ${MARKER} ${JSON.stringify(state)} -->`;
               if (stateComment) await github.rest.issues.updateComment({ owner, repo, comment_id: stateComment.id, body });
               else await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+            async function syncRequests() {
+              const [events, requested] = await Promise.all([
+                github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number, per_page: 100 }),
+                github.rest.pulls.listRequestedReviewers({ owner, repo, pull_number: issue_number }),
+              ]);
+              const pending = new Set(requested.data.users.map(u => u.login));
+              const latest = {};
+              for (const e of events) {
+                const login = e.requested_reviewer?.login;
+                if (login && (e.event === 'review_requested' || e.event === 'review_request_removed')) latest[login] = e;
+              }
+
+              let changed = false;
+              for (const [login, e] of Object.entries(latest)) {
+                const entry = state.requests[login];
+                if (e.event === 'review_request_removed') {
+                  if (!entry) continue;
+                  await del(entry.msg);
+                  delete state.requests[login];
+                  changed = true;
+                } else if (pending.has(login) && entry?.event !== e.id) {
+                  const who = mention(login);
+                  if (!who) continue; // personne absente de DISCORD_MAP
+                  if (entry) await del(entry.msg); // review redemandée : on remplace l'ancien message
+                  const by = e.review_requester?.login ?? e.actor?.login ?? context.actor;
+                  const msg = await send(`${who} tu as une PR à review !\n${prInfo}\nDemandé par **${by}**`);
+                  state.requests[login] = { msg, event: e.id };
+                  changed = true;
+                }
+              }
+              return changed;
+            }
+
             // ---------- Logique ----------
             const event = context.eventName;
             const action = context.payload.action;
 
-            // 1. Review demandée -> ping du reviewer
-            if (event === 'pull_request' && action === 'review_requested') {
-              const reviewer = context.payload.requested_reviewer?.login;
-              const who = reviewer && mention(reviewer);
-              if (!who) return; // équipe ou personne absente de DISCORD_MAP
-              await del(state.requests[reviewer]); // review redemandée : on remplace l'ancien message
-              state.requests[reviewer] = await send(
-                `${who} tu as une PR à review !\n${prInfo}\nDemandé par **${context.actor}**`
-              );
-              await save();
+            // 1. Review demandée ou retirée -> ping des reviewers / suppression des messages
+            if (event === 'pull_request' && (action === 'review_requested' || action === 'review_request_removed')) {
+              if (await syncRequests()) await save();
             }
 
-            // 2. Demande de review retirée -> suppression du message
-            else if (event === 'pull_request' && action === 'review_request_removed') {
-              const reviewer = context.payload.requested_reviewer?.login;
-              if (!reviewer || !state.requests[reviewer]) return;
-              await del(state.requests[reviewer]);
-              delete state.requests[reviewer];
-              await save();
-            }
-
-            // 3. Review soumise -> suppression de la demande + ping de l'auteur
+            // 2. Review soumise -> suppression de la demande + ping de l'auteur
             else if (event === 'pull_request_review') {
               const review = context.payload.review;
               const reviewer = review.user.login;
               const s = review.state.toLowerCase();
               if (s !== 'approved' && s !== 'changes_requested') return; // simple commentaire : ignoré
 
-              await del(state.requests[reviewer]);
+              await del(state.requests[reviewer]?.msg);
               delete state.requests[reviewer];
 
               const author = mention(pr.user.login);
@@ -108,8 +128,8 @@ jobs:
               await save();
             }
 
-            // 4. PR fermée / mergée -> on supprime tout
+            // 3. PR fermée / mergée -> on supprime tout
             else if (event === 'pull_request' && action === 'closed') {
-              for (const id of [...Object.values(state.requests), ...state.others]) await del(id);
+              for (const id of [...Object.values(state.requests).map(r => r.msg), ...state.others]) await del(id);
               if (stateComment) await github.rest.issues.deleteComment({ owner, repo, comment_id: stateComment.id });
             }

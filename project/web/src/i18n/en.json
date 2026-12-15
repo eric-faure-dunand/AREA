@@ -1,0 +1,80 @@
+{
+  "app": {
+    "name": "AREA"
+  },
+  "language": {
+    "label": "Language",
+    "fr": "Français",
+    "en": "English"
+  },
+  "errors": {
+    "UNKNOWN": "Something went wrong. Please try again.",
+    "NETWORK": "The server cannot be reached. Check your connection.",
+    "VALIDATION_ERROR": "Some fields are invalid.",
+    "UNAUTHENTICATED": "Your session has expired. Please sign in again.",
+    "SESSION_EXPIRED": "Your session has expired. Please sign in again.",
+    "EMAIL_TAKEN": "This email address is already used.",
+    "USERNAME_TAKEN": "This username is already taken.",
+    "TOKEN_INVALID": "This confirmation link is not valid.",
+    "TOKEN_EXPIRED": "This confirmation link has expired.",
+    "INVALID_CREDENTIALS": "Wrong identifier or password.",
+    "ACCOUNT_NOT_CONFIRMED": "Your account is not confirmed yet.",
+    "OIDC_FAILED": "Signing in with this provider failed.",
+    "ACCOUNT_EXISTS_WITH_EMAIL": "An account already exists with this email address. Sign in with your password."
+  },
+  "auth": {
+    "login": {
+      "title": "Sign in",
+      "identifier": "Email address or username",
+      "password": "Password",
+      "submit": "Sign in",
+      "noAccount": "No account yet? Create one",
+      "providers": "Or continue with another account",
+      "continueWith": "Continue with {{provider}}"
+    },
+    "register": {
+      "title": "Create an account",
+      "email": "Email address",
+      "username": "Username",
+      "password": "Password (at least 8 characters)",
+      "submit": "Create my account",
+      "success": "Account created. Open the link sent by email to confirm it.",
+      "hasAccount": "Already have an account? Sign in"
+    },
+    "confirm": {
+      "title": "Account confirmation",
+      "pending": "Confirming your account…",
+      "success": "Your account is confirmed.",
+      "signIn": "Sign in"
+    },
+    "resend": {
+      "title": "Get a new confirmation link",
+      "email": "Email address",
+      "submit": "Send a new link",
+      "success": "If an account exists with this address, a new link has just been sent."
+    },
+    "callback": {
+      "title": "Sign in",
+      "pending": "Signing you in…",
+      "backToLogin": "Back to sign in"
+    }
+  },
+  "session": {
+    "signedInAs": "Signed in as {{username}}",
+    "signOut": "Sign out"
+  },
+  "home": {
+    "title": "Home",
+    "greeting": "Hello {{username}}!",
+    "intro": "Sign in to manage your automations.",
+    "signIn": "Sign in",
+    "register": "Create an account"
+  },
+  "validation": {
+    "UNKNOWN": "Invalid value.",
+    "REQUIRED": "This field is required.",
+    "EMAIL_INVALID": "Invalid email address.",
+    "USERNAME_INVALID": "Invalid username.",
+    "PASSWORD_TOO_SHORT": "The password must be at least 8 characters long."
+  }
+}

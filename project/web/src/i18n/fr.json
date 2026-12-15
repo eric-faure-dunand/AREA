@@ -1,0 +1,80 @@
+{
+  "app": {
+    "name": "AREA"
+  },
+  "language": {
+    "label": "Langue",
+    "fr": "Français",
+    "en": "English"
+  },
+  "errors": {
+    "UNKNOWN": "Une erreur inattendue est survenue. Réessayez.",
+    "NETWORK": "Le serveur est injoignable. Vérifiez votre connexion.",
+    "VALIDATION_ERROR": "Certains champs sont invalides.",
+    "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
+    "SESSION_EXPIRED": "Votre session a expiré. Reconnectez-vous.",
+    "EMAIL_TAKEN": "Cette adresse e-mail est déjà utilisée.",
+    "USERNAME_TAKEN": "Ce nom d’utilisateur est déjà pris.",
+    "TOKEN_INVALID": "Ce lien de confirmation n’est pas valide.",
+    "TOKEN_EXPIRED": "Ce lien de confirmation a expiré.",
+    "INVALID_CREDENTIALS": "Identifiant ou mot de passe incorrect.",
+    "ACCOUNT_NOT_CONFIRMED": "Votre compte n’est pas encore confirmé.",
+    "OIDC_FAILED": "La connexion avec ce fournisseur a échoué.",
+    "ACCOUNT_EXISTS_WITH_EMAIL": "Un compte existe déjà avec cette adresse e-mail. Connectez-vous avec votre mot de passe."
+  },
+  "auth": {
+    "login": {
+      "title": "Se connecter",
+      "identifier": "Adresse e-mail ou nom d’utilisateur",
+      "password": "Mot de passe",
+      "submit": "Se connecter",
+      "noAccount": "Pas encore de compte ? Créer un compte",
+      "providers": "Ou continuer avec un autre compte",
+      "continueWith": "Continuer avec {{provider}}"
+    },
+    "register": {
+      "title": "Créer un compte",
+      "email": "Adresse e-mail",
+      "username": "Nom d’utilisateur",
+      "password": "Mot de passe (8 caractères minimum)",
+      "submit": "Créer mon compte",
+      "success": "Compte créé. Ouvrez le lien reçu par e-mail pour le confirmer.",
+      "hasAccount": "Déjà un compte ? Se connecter"
+    },
+    "confirm": {
+      "title": "Confirmation du compte",
+      "pending": "Confirmation de votre compte en cours…",
+      "success": "Votre compte est confirmé.",
+      "signIn": "Se connecter"
+    },
+    "resend": {
+      "title": "Recevoir un nouveau lien de confirmation",
+      "email": "Adresse e-mail",
+      "submit": "Envoyer un nouveau lien",
+      "success": "Si un compte existe avec cette adresse, un nouveau lien vient d’être envoyé."
+    },
+    "callback": {
+      "title": "Connexion",
+      "pending": "Connexion en cours…",
+      "backToLogin": "Retour à la connexion"
+    }
+  },
+  "session": {
+    "signedInAs": "Connecté en tant que {{username}}",
+    "signOut": "Se déconnecter"
+  },
+  "home": {
+    "title": "Accueil",
+    "greeting": "Bonjour {{username}} !",
+    "intro": "Connectez-vous pour gérer vos automatisations.",
+    "signIn": "Se connecter",
+    "register": "Créer un compte"
+  },
+  "validation": {
+    "UNKNOWN": "Valeur invalide.",
+    "REQUIRED": "Ce champ est obligatoire.",
+    "EMAIL_INVALID": "Adresse e-mail invalide.",
+    "USERNAME_INVALID": "Nom d’utilisateur invalide.",
+    "PASSWORD_TOO_SHORT": "Le mot de passe doit contenir au moins 8 caractères."
+  }
+}

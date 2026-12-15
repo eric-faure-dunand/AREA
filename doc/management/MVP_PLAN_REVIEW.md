@@ -6,7 +6,7 @@ Ce document est l'analyse du plan demandée au MVP (tâche MVP-8 de [MVP_DELIVER
 |---|---|---|
 | 1. État des lieux du plan du Milestone 1 | [#137](https://github.com/eric-faure-dunand/AREA/issues/137) | **Rédigée** (section 1) |
 | 2. Changements significatifs | [#138](https://github.com/eric-faure-dunand/AREA/issues/138) | **Rédigée** (section 2) |
-| 3. Analyse de chaque changement | [#139](https://github.com/eric-faure-dunand/AREA/issues/139) | À rédiger |
+| 3. Analyse de chaque changement | [#139](https://github.com/eric-faure-dunand/AREA/issues/139) | **Rédigée** (section 3) |
 | 4. Plan restant mis à jour | [#140](https://github.com/eric-faure-dunand/AREA/issues/140) | À rédiger |
 | 5. Révisions reportées dans la documentation | [#141](https://github.com/eric-faure-dunand/AREA/issues/141) | À rédiger |
 
@@ -180,3 +180,106 @@ Changements survenus depuis le Plan (Milestone 1), relevés au **15/12/2026** à
 | CH-16 | Organisation | Preuves rassemblées par compétence RNCP dans `doc/RNCP/`, à côté des ADR | 14/12 | [doc/RNCP/](../RNCP/) |
 | CH-17 | Dates | Le Sprint 1 a été absorbé par la fin du Plan ; premier code produit le 10/12 (serveur #181, mobile #182), client web le 13/12, Compose le 14/12 | 10/12 – 14/12 | Section 1.2, historique Git |
 | CH-18 | Dates | CI commune toujours désactivée (`Build.yml` commenté) ; chaque client a sa propre CI (`web.yml`, PR #198 pour le mobile) en attendant #159 à #162 | 13/12 – 15/12 | [CI.md](../quality/CI.md) |
+
+## 3. Analyse de chaque changement
+
+Pour chaque changement de la section 2 : la **preuve** qui l'a causé, son **coût** et ses **conséquences**. Les changements techniques (CH-1 à CH-8) indiquent en plus les **solutions comparées** et les **contraintes** prises en compte : délais, coûts, qualité, sécurité.
+
+Les coûts sont donnés en story points quand les plans en donnent (tâches ajoutées, déplacées ou retirées), et sinon par les faits observés et écrits dans les documents cités. Aucun coût n'est estimé ici sans source. Le coût financier est nul pour tous les choix techniques : les outils retenus sont libres et gratuits.
+
+### 3.1 Changements techniques
+
+### CH-1 : serveur en NestJS
+
+| | |
+|---|---|
+| **Solutions comparées** | Node.js + TypeScript + **Fastify** (proposition d'Eric) ; **NestJS** ; Python + **FastAPI** (proposition de Soha). Le même petit back-end codé dans les trois ([BACKEND_POC.md](../Backend/selection/BACKEND_POC.md)) |
+| **Contraintes prises en compte** | **Délais :** un seul candidat à apprendre pour deux développeurs serveur. **Qualité :** l'attendu final demande une logique métier isolée derrière des abstractions. **Sécurité :** dépendances verrouillées et auditées. **Coûts :** outils libres |
+| **Preuve qui a causé le changement** | PoC #15 : NestJS est le seul candidat où le framework fournit lui-même la logique métier aux routes (modules, injection de dépendances) ; validation déclarative ; `npm audit` à 0 vulnérabilité ([BACKEND_SELECTION.md §4](../Backend/selection/BACKEND_SELECTION.md)) |
+| **Coût de la décision** | Jest abandonné : il ne charge pas NestJS 12 sur Node.js 22, les tests passent par `node:test`. Supertest ouvre un port temporaire. Les services dépendent du paquet `@nestjs/common`. Les propositions d'architecture fondées sur Fastify ou FastAPI ne servent plus que de comparaison |
+| **Conséquences** | Même langage (TypeScript) que les deux clients (CH-2, CH-3). Le découpage du serveur suit les modules NestJS (ARCH-1 des [standards](../quality/CODING_STANDARDS.md)). Les plans écrits « sans technologie supposée » (moteur, données entre nœuds) se précisent |
+
+### CH-2 : client web en React + Vite
+
+| | |
+|---|---|
+| **Solutions comparées** | **Vue 3**, **React**, **Svelte** (sans SvelteKit), **Angular**, prototypés avec les mêmes scénarios ([FRONTEND_POC.md](../selection/technologies/FRONTEND_POC.md)) |
+| **Contraintes prises en compte** | **Qualité :** WCAG AA, deux langues, builder au clavier. **Sécurité :** CSP stricte, dépendances auditables. **Délais :** outillage qui fonctionne sans contournement. **Coûts :** outils libres |
+| **Preuve qui a causé le changement** | PoC #11 : React est le seul candidat sans vulnérabilité signalée par `npm audit`, qui passe la CSP stricte sans réglage et dont l'outillage accepte TypeScript 7 ; i18next et Testing Library ont fonctionné sans configuration particulière ([FRONTEND_SELECTION.md §5](../selection/technologies/FRONTEND_SELECTION.md#5-choix-final--react--vite--typescript)) |
+| **Coût de la décision** | Build le plus lourd : 91,0 kB gzip contre 55,1 kB pour Vue. Application assemblée à partir de bibliothèques séparées (i18n, client HTTP, tests). La proposition de Soha (Vue 3) est abandonnée |
+| **Conséquences** | Même langage et même modèle de composants que le mobile (CH-3). L'outillage web (ESLint, Prettier, Vitest) est en place ([CODING_STANDARDS.md](../quality/CODING_STANDARDS.md)). La compétence de l'équipe sur React n'a pas été mesurée : à réévaluer si elle pose problème |
+
+### CH-3 : client mobile en React Native (Expo)
+
+| | |
+|---|---|
+| **Solutions comparées** | **Flutter** et **React Native (Expo)** prototypés ; **Kotlin Compose** et **Capacitor** non prototypés ([FRONTEND_SELECTION.md §7](../selection/technologies/FRONTEND_SELECTION.md#7-client-mobile)) |
+| **Contraintes prises en compte** | **Délais :** pas le temps de prototyper les quatre candidats. **Qualité :** même application sur les deux, mêmes critères éliminatoires. **Sécurité :** stockage sécurisé du jeton et trafic en clair refusé vérifiés sur les deux. **Coûts :** build sans service cloud (EAS) |
+| **Preuve qui a causé le changement** | Les deux candidats prototypés passent les mêmes critères éliminatoires avec des résultats proches ; le choix se fait sur la cohérence avec la stack (TypeScript et React partout) |
+| **Coût de la décision** | F4 et F5 (5 points chacune) faites pour 2 candidats sur 4, code exploratoire non conservé. Build de l'APK plus long (8 min 46 s contre 6 min 14 s) et APK plus lourd (40 Mo contre 35 Mo). Les tâches d'audit prévues pour Flutter (A2, B2) sont à refaire avec les outils de React Native |
+| **Conséquences** | Les types OpenAPI et les traductions peuvent être partagés avec le web. TalkBack, Accessibility Scanner et l'absence de jeton en clair restent à vérifier sur le client réel |
+
+### CH-4 : accès à PostgreSQL par Drizzle
+
+| | |
+|---|---|
+| **Solutions comparées** | **Drizzle ORM + drizzle-kit** ; **Prisma** (proposition d'Eric) ([ADR-001](../architecture/decisions/ADR-001-drizzle-persistence.md)) |
+| **Contraintes prises en compte** | **Qualité :** les contraintes (unicité, rattachement d'une identité à un compte) doivent être imposées par la base et versionnées. **Délais :** décision nécessaire pour commencer U3. **Sécurité :** unicité de l'email et du couple fournisseur / `sub` garantie en base. **Coûts :** outils libres |
+| **Preuve qui a causé le changement** | Validation d'Ana pour #121 et proposition d'Eric ; résultat observé : les 11 tests d'intégration de U3 passent sur PostgreSQL 16.16. **Aucun benchmark comparatif** des deux ORM n'a été fait |
+| **Coût de la décision** | Chaque changement de schéma demande la relecture et le versionnement d'une migration SQL. Le choix n'est appuyé par aucune mesure comparative |
+| **Conséquences** | La migration U3 crée `users` et `external_identities` avec leurs contraintes. Le schéma et les migrations sont regroupés sous `project/backend/db/` |
+
+### CH-5 : builder web en liste d'étapes
+
+| | |
+|---|---|
+| **Solutions comparées** | **Liste d'étapes** et **canvas** (nœuds reliés), prototypés avec le même workflow en React et en Vue, notés sur la grille BF1 à BF6 ([FRONTEND_SELECTION.md §4](../selection/technologies/FRONTEND_SELECTION.md#4-forme-du-builder)) |
+| **Contraintes prises en compte** | **Qualité :** accessibilité au clavier (critère éliminatoire), lisibilité avec un nombre de réactions non borné. **Délais :** effort de mise en œuvre et de test (BF5). **Sécurité :** aucune bibliothèque de graphes à ajouter. **Coûts :** aucun |
+| **Preuve qui a causé le changement** | PoC : la liste passe le critère éliminatoire sans contournement, reste lisible avec 25 réactions, et n'a posé aucun problème de mise en œuvre ; le canvas a demandé 4 corrections et devient illisible à 25 réactions (zoom à 0,22) |
+| **Coût de la décision** | Le canvas n'est meilleur que sur la lecture de la condition (BF2), perdue. Plus d'appuis sur Tab dans le parcours testé (54 + 72 contre 40 à 55), à traiter dans le builder réel. WB4 (5 points) et L12 (5 points) changent de contenu |
+| **Conséquences** | Plus de bibliothèque de graphes ; L12 n'a plus besoin d'une alternative au canvas. La forme imbriquée de la définition d'un workflow (CH-7) correspond directement à cette liste. L'ADR de WB1 reste à écrire |
+
+### CH-6 : contrat écrit avant le code
+
+| | |
+|---|---|
+| **Solutions comparées** | **Contrat d'abord** (besoins du web, puis description OpenAPI, d'où les clients génèrent leurs types) ; **code d'abord** (le serveur code ses routes, la description suit) |
+| **Contraintes prises en compte** | **Délais :** le web et le mobile doivent avancer en parallèle du serveur, porté par deux personnes. **Qualité :** l'OpenAPI doit couvrir toutes les routes, erreurs comprises. **Sécurité :** les erreurs renvoient des codes, jamais de détails internes. **Coûts :** aucun |
+| **Preuve qui a causé le changement** | Aucun endpoint n'existait le 06/12 alors que le web avait besoin de ses routes ; PR #177 (besoins du web), puis #197 (description OpenAPI) |
+| **Coût de la décision** | Travail de description avant tout code serveur. Plusieurs points restent des propositions non validées : session du web et du mobile (Q1, Q3), fin de la connexion OIDC sur mobile (Q12). Sur `dev`, `openapi.yaml` dit être généré par `npm run openapi`, mais ni ce script ni `@nestjs/swagger` ne sont dans le serveur |
+| **Conséquences** | Le web et le mobile peuvent travailler contre un serveur factice. Toute route qui change doit mettre à jour le contrat dans la même PR |
+
+### CH-7 : définition d'un workflow imbriquée
+
+| | |
+|---|---|
+| **Solutions comparées** | **Forme imbriquée** (`trigger`, `reactions`, `condition.onTrue` / `onFalse`) ; **graphe de nœuds** reliés par `next`, `onTrue`, `onFalse` (premier format de WEB_API_NEEDS.md, proposition de Soha, PoC de persistance) ; **champs fixes** (interdits par le sujet) ([C12.md](../RNCP/C12.md)) |
+| **Contraintes prises en compte** | **Qualité :** les formes interdites par le sujet ne doivent pas pouvoir s'écrire ; aucun maximum de réactions. **Délais :** validation à l'enregistrement plus courte. **Sécurité :** moins de cas à valider, donc moins d'entrées malformées acceptées par erreur. **Coûts :** aucun |
+| **Preuve qui a causé le changement** | Le graphe accepte des cycles, des fusions, un second trigger ou des nœuds inaccessibles qu'il faut détecter un à un (validation du PoC de persistance) ; la forme imbriquée les rend impossibles, vérifié par des tests de compilation et de DTO (4 régressions injectées, toutes détectées) |
+| **Coût de la décision** | Le premier format de WEB_API_NEEDS.md et la validation du PoC de persistance ne sont pas réutilisés. Le builder et le moteur doivent suivre ce format |
+| **Conséquences** | La validation à l'enregistrement (ME3, ME4) n'a plus à chercher de cycle ni de fusion. Le format est versionné (`version` 1) et une migration à la lecture est prévue s'il change |
+
+### CH-8 : stack en trois conteneurs
+
+| | |
+|---|---|
+| **Solutions comparées** | Le serveur sert aussi les fichiers du web ; web et serveur sur deux origines avec CORS ; APK construit sur la machine de chaque membre ; **trois conteneurs, le web relaie l'API et sert l'APK** ([C7.md](../RNCP/C7.md)) |
+| **Contraintes prises en compte** | **Qualité :** construction reproductible, une seule commande. **Sécurité :** CSP stricte du web (`connect-src 'self'`), pas de CORS à ouvrir. **Délais :** aucun outil Android à installer chez chaque membre. **Coûts :** espace disque et temps de build |
+| **Preuve qui a causé le changement** | PR #192 (#114) : une seule commande `docker compose up --build` construit et lance tout ; le web relaie `/api/` et `/about.json` et sert `/client.apk` |
+| **Coût de la décision** | Premier lancement long à cause de l'APK (environ 6 à 10 minutes et 8 à 10 Go selon les mesures). Le web ne démarre qu'après la construction de l'APK. Ports 8080 et 8081 choisis sans décision écrite. Docker Compose réalisé par Florent au lieu d'Eric et Ana (CH-15) |
+| **Conséquences** | Le contrat entre les composants se limite à HTTP (OpenAPI) et à un volume en lecture seule. PostgreSQL (#111) s'ajoutera comme service. Le test « clone neuf » ([DEPLOY_CHECK.md](DEPLOY_CHECK.md)) n'a pas pu vérifier l'APK |
+
+### 3.2 Changements de périmètre, de features, de répartition et de calendrier
+
+| # | Preuve qui a causé le changement | Coût de la décision | Conséquences |
+|---|---|---|---|
+| CH-9 | Réponse du local manager au suivi du 04/12 : les deux clients sont attendus au MVP, le mobile sur tout le parcours ([MVP_SCOPE.md](MVP_SCOPE.md) Q1) | M6 à M12 restent au MVP : 22 points pour une seule personne (Hilal). #113 et #158 deviennent obligatoires, avec le build de l'APK dans la stack | Le mobile doit suivre le rythme du serveur ; la charge de Hilal est à surveiller |
+| CH-10 | Réponse du local manager (Q2) : la création du workflow par l'API est acceptée | Le MVP montre un workflow sans le builder : la démonstration est moins visuelle | Les tâches du builder (WB1 à WB10) ne bloquent plus le MVP ; ce qui n'est pas fini passe au Final |
+| CH-11 | Réponse du local manager (Q3) : composants, conteneurs, relecture doc / code, avec schémas | Quatre sujets de documentation (#132 à #135) passent au Final, où ils s'ajoutent à la charge existante | La documentation du MVP se concentre sur ARCHITECTURE.md et C7.md |
+| CH-12 | Réponse du local manager (Q4, Q5) : MVP sur un serveur en ligne, connexion locale et OIDC | Travail **non planifié** et sans points : hébergeur, nom de domaine, certificat HTTPS, déploiement et secrets, envoi d'e-mails. Coût d'hébergement éventuel | Des issues sans responsable sont à créer ; les adresses de retour OAuth2 et OIDC doivent viser le domaine HTTPS |
+| CH-13 | Liste des endpoints du MVP (#163) : les identités liées passent au MVP ([WEB_API_NEEDS.md](../Frontend/WEB_API_NEEDS.md) §3) | U13 (2 points, Soha) avancée du Final au Sprint 3 | Le plan des comptes ([ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md)) doit être mis à jour |
+| CH-14 | Le stockage des jetons OAuth (C4, C5) n'est pas stable avant la fin du Sprint 3 ; il bloque la couche de chiffrement de SEC-CRYPTO ([MVP_FEATURES.md](../features/MVP_FEATURES.md)) | SC-3 et SC-4 (6 points) ne comptent plus au MVP ; AI-NODE (AN-1, AN-2, AN-4 : 8 points), la feature la plus risquée, porte la moitié des points engagés | 6 points engagés pour 4 requis ; plan de secours : SEC-CRYPTO si AI-NODE est en retard à la fin du Sprint 2 |
+| CH-15 | Historique Git et section 1.6 : Docker Compose fait par Florent ; doublons constatés entre plans | D2 (3 points) change de responsable ; doublons : écran web des services (CX-5 et C11, 3 points chacune), ADR de persistance (T5, 2 points, et AD-3, 1 point) | La répartition par membre est à recalculer ; un seul responsable par doublon est à garder |
+| CH-16 | Le sujet demande des preuves défendables ; chaque issue ajoutait ses preuves au fil de l'eau | Rédaction d'un document par compétence (C7, C11, C12, C13) en plus de la documentation du produit | Les preuves sont regroupées et relues avec le code ; elles doivent rester à jour avec lui |
+| CH-17 | Section 1 : sur 41 tâches du Sprint 1, une seule faite au 06/12 ; premier code le 10/12 | 49 tâches en retard au 06/12, à absorber par les Sprints 2 et 3 en plus des 131 tâches prévues | Plan restant à revoir ([#140](https://github.com/eric-faure-dunand/AREA/issues/140)) : priorités, report au Final des tâches non critiques |
+| CH-18 | `Build.yml` toujours commenté ; chaque client a ajouté sa propre CI pour ne pas attendre | La CI commune (#159 à #162) reste à faire ; les CI par client sont à intégrer ou à garder | Les PR du serveur ne sont pas encore vérifiées automatiquement ; la règle « CI obligatoire » ne peut pas encore être activée |

@@ -56,7 +56,21 @@ Depuis `project/backend`, Drizzle Kit génère les migrations avec
 `npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
 les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de
 connexion PostgreSQL dans la variable d'environnement `DATABASE_URL`.
-Le démarrage du serveur et `npm test` restent indépendants de PostgreSQL.
+
+Les modules NestJS qui accèdent à la base importent `DatabaseModule` et
+injectent `DatabaseService`. La propriété `db` fournit le client Drizzle
+typé avec le schéma commun. Tous ces modules partagent le pool de l'instance
+du serveur, fermé à l'arrêt de NestJS.
+
+- Sans `DATABASE_URL`, le serveur démarre et `GET /health` répond normalement.
+  Une opération qui demande le client Drizzle reçoit une erreur de configuration.
+- Une URL non vide et invalide empêche le démarrage. Le message indique la
+  variable en cause sans afficher sa valeur.
+- Si l'URL est valide mais que PostgreSQL est indisponible, le serveur démarre
+  et `GET /health` répond normalement. Le pool ouvre la connexion à la première
+  requête. Celle-ci échoue si la connexion ne peut pas être établie, avec un
+  délai d'acquisition maximal de cinq secondes. Les modules métier traitent
+  ces erreurs avant de produire une réponse HTTP.
 
 ### Tests d'intégration PostgreSQL
 
@@ -70,8 +84,10 @@ sh test/db/testPostgres.sh
 Le script cherche les binaires dans `/usr/lib/postgresql/16/bin` par défaut.
 Définir `PG_BIN_DIR` si `postgres`, `initdb` et `pg_ctl` sont installés
 ailleurs. La suite démarre une instance vide sur un socket Unix privé, applique
-la migration avec Drizzle Kit et vérifie les contraintes. Le script arrête
-l'instance et supprime son répertoire temporaire à la sortie.
+la migration avec Drizzle Kit et vérifie les contraintes. Elle teste aussi
+les requêtes via le fournisseur partagé, l'indisponibilité de la base et la
+fermeture du pool. Le script arrête l'instance et supprime son répertoire
+temporaire à la sortie.
 
 ## Boîte mail de développement
 
@@ -101,6 +117,7 @@ src/
 ├── main.ts              Démarrage du serveur (port, arrêt propre)
 ├── listenPort.ts        Calcul du port d'écoute à partir de PORT
 ├── app.module.ts        Module racine
+├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
@@ -108,12 +125,13 @@ src/
 test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+├── database/            Tests du fournisseur PostgreSQL
 ├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```
 
 `test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` n'est pas un test : il produit les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js`).
 
-Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
+Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur), `dist/db/` (schéma) et `dist/test/` (tests). L'image contient le serveur et le schéma compilés.
 
 Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.

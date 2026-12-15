@@ -25,4 +25,5 @@ trap 'exit 1' HUP INT TERM
   -o "-c listen_addresses='' -p 5432 -k $TEST_DIR" -w start
 
 ./node_modules/.bin/tsc -p tsconfig.json
-AREA_TEST_POSTGRES_SOCKET="$TEST_DIR" node --test dist/test/db/schema.integration.js
+AREA_TEST_POSTGRES_SOCKET="$TEST_DIR" node --test \
+  dist/test/db/schema.integration.js dist/test/database/database.integration.js

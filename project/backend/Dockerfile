@@ -9,6 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
+COPY db/schema.ts ./db/schema.ts
 COPY src ./src
 RUN npm run build
 

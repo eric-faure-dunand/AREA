@@ -1,0 +1,2506 @@
+# Fichier généré par `npm run openapi` depuis le code du serveur : ne pas le modifier à la main.
+openapi: 3.0.0
+paths:
+  /health:
+    get:
+      operationId: HealthController_getStatus
+      parameters: []
+      responses:
+        "200":
+          description: Serveur démarré
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Indique que le serveur est démarré
+      tags:
+        - health
+      security: []
+  /api/auth/register:
+    post:
+      operationId: AuthController_register
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisteredUserDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "409":
+          description: "Conflit : EMAIL_TAKEN, USERNAME_TAKEN"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - EMAIL_TAKEN
+                          - USERNAME_TAKEN
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Créer un compte local (non confirmé)
+      tags:
+        - auth
+      security: []
+  /api/auth/confirm:
+    post:
+      operationId: AuthController_confirm
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmAccountDto"
+      responses:
+        "204":
+          description: Compte confirmé
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR, TOKEN_INVALID, TOKEN_EXPIRED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+                          - TOKEN_INVALID
+                          - TOKEN_EXPIRED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Confirmer un compte avec le jeton reçu par email
+      tags:
+        - auth
+      security: []
+  /api/auth/confirm/resend:
+    post:
+      description: Répond toujours 202, que le compte existe ou non, pour ne pas révéler les emails enregistrés.
+      operationId: AuthController_resendConfirmation
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendConfirmationDto"
+      responses:
+        "202":
+          description: Demande prise en compte
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Renvoyer l'email de confirmation
+      tags:
+        - auth
+      security: []
+  /api/auth/login:
+    post:
+      description: "Web : la session est posée dans un cookie `HttpOnly`. Mobile (`X-Area-Client: mobile`) : les jetons sont dans la réponse. Proposition à valider (Q1)."
+      operationId: AuthController_login
+      parameters:
+        - name: X-Area-Client
+          in: header
+          description: "`mobile` pour recevoir les jetons dans la réponse ; absent pour le web (cookie). Proposition à valider (Q1)."
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : INVALID_CREDENTIALS"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INVALID_CREDENTIALS
+        "403":
+          description: "Interdit : ACCOUNT_NOT_CONFIRMED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - ACCOUNT_NOT_CONFIRMED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Connexion locale
+      tags:
+        - auth
+      security: []
+  /api/auth/token:
+    post:
+      description: "Web : le cookie de session suffit. Mobile : envoie son jeton de rafraîchissement et reçoit de nouveaux jetons (rotation). Proposition à valider (Q3)."
+      operationId: AuthController_refresh
+      parameters:
+        - name: X-Area-Client
+          in: header
+          description: "`mobile` pour recevoir les jetons dans la réponse ; absent pour le web (cookie). Proposition à valider (Q1)."
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshSessionDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : SESSION_EXPIRED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - SESSION_EXPIRED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Prolonger la session
+      tags:
+        - auth
+      security: []
+  /api/auth/logout:
+    post:
+      operationId: AuthController_logout
+      parameters: []
+      responses:
+        "204":
+          description: Session révoquée
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Se déconnecter (révoque la session)
+      tags:
+        - auth
+  /api/auth/providers:
+    get:
+      operationId: AuthController_providers
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/IdentityProviderDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Fournisseurs d'identité disponibles (OIDC)
+      tags:
+        - auth
+      security: []
+  /api/auth/oidc/{provider}/start:
+    get:
+      description: Navigation du navigateur (web) ou du navigateur du système (mobile). Redirige vers le fournisseur ; au retour, le web arrive sur `/auth/callback`, le mobile revient dans l'application par un lien. En cas d'échec, le retour porte `error=OIDC_FAILED` ou `error=ACCOUNT_EXISTS_WITH_EMAIL`.
+      operationId: AuthController_startOidc
+      parameters:
+        - name: provider
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: returnTo
+          required: false
+          in: query
+          description: Chemin relatif de l'application où revenir
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirection vers le fournisseur d'identité
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "404":
+          description: "Introuvable : UNKNOWN_PROVIDER"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNKNOWN_PROVIDER
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Démarrer une connexion OIDC
+      tags:
+        - auth
+      security: []
+  /api/auth/oidc/exchange:
+    post:
+      description: Échange le code à usage unique reçu dans le lien de retour contre les jetons de session, avec le vérificateur PKCE. Proposition à valider (Q12).
+      operationId: AuthController_exchangeOidcCode
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcExchangeDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR, CODE_INVALID, CODE_EXPIRED, PKCE_MISMATCH"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+                          - CODE_INVALID
+                          - CODE_EXPIRED
+                          - PKCE_MISMATCH
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: "Mobile : récupérer la session après une connexion OIDC"
+      tags:
+        - auth
+      security: []
+  /api/me:
+    get:
+      operationId: MeController_me
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Utilisateur connecté
+      tags:
+        - me
+  /api/me/identities:
+    get:
+      operationId: MeController_identities
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LinkedIdentityDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Identités externes liées au compte
+      tags:
+        - me
+  /api/me/identities/{provider}:
+    post:
+      description: Renvoie l'adresse du fournisseur ; au retour, la page `returnTo` reçoit `linked=…` ou `error=…`.
+      operationId: MeController_linkIdentity
+      parameters:
+        - name: provider
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkIdentityDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationUrlDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : UNKNOWN_PROVIDER"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNKNOWN_PROVIDER
+        "409":
+          description: "Conflit : IDENTITY_ALREADY_LINKED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - IDENTITY_ALREADY_LINKED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Lier un fournisseur d'identité au compte
+      tags:
+        - me
+    delete:
+      description: Refusé s'il ne reste plus d'autre moyen de connexion.
+      operationId: MeController_unlinkIdentity
+      parameters:
+        - name: provider
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Identité retirée
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : IDENTITY_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - IDENTITY_NOT_FOUND
+        "409":
+          description: "Conflit : LAST_LOGIN_METHOD"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - LAST_LOGIN_METHOD
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Retirer un fournisseur d'identité
+      tags:
+        - me
+  /about.json:
+    get:
+      description: Public. Les clients y trouvent identifiants, libellés et paramètres, sans catalogue codé en dur.
+      operationId: CatalogController_about
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AboutDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      summary: Catalogue des services, Actions et REActions
+      tags:
+        - catalog
+      security: []
+  /api/services:
+    get:
+      operationId: ServiceConnectionsController_list
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServiceConnectionDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Services du catalogue avec leur état de connexion pour l'utilisateur
+      tags:
+        - services
+  /api/services/{serviceId}/connect:
+    post:
+      description: Renvoie l'adresse du fournisseur (ticket à usage unique). Au retour, la page `returnTo` (web) ou l'application (mobile) reçoit le service connecté, ou `ACCESS_DENIED` / `CONNECTION_FAILED`.
+      operationId: ServiceConnectionsController_connect
+      parameters:
+        - name: serviceId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectServiceDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationUrlDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : UNKNOWN_SERVICE"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNKNOWN_SERVICE
+        "409":
+          description: "Conflit : CONNECTION_NOT_REQUIRED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - CONNECTION_NOT_REQUIRED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Démarrer la connexion OAuth2 d'un service
+      tags:
+        - services
+  /api/workflows:
+    get:
+      operationId: WorkflowsController_list
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkflowSummaryDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Workflows de l'utilisateur
+      tags:
+        - workflows
+    post:
+      operationId: WorkflowsController_create
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveWorkflowDto"
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "422":
+          description: "Workflow invalide : WORKFLOW_INVALID"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_INVALID
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Créer un workflow (validé à l'enregistrement)
+      tags:
+        - workflows
+  /api/workflows/validate:
+    post:
+      operationId: WorkflowsController_validate
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateWorkflowDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationResultDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "422":
+          description: "Workflow invalide : WORKFLOW_INVALID"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_INVALID
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Valider une définition sans l'enregistrer
+      tags:
+        - workflows
+  /api/workflows/{id}:
+    get:
+      operationId: WorkflowsController_get
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : WORKFLOW_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_NOT_FOUND
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Un workflow avec sa définition
+      tags:
+        - workflows
+    put:
+      operationId: WorkflowsController_replace
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveWorkflowDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : WORKFLOW_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_NOT_FOUND
+        "422":
+          description: "Workflow invalide : WORKFLOW_INVALID"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_INVALID
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Remplacer le nom et la définition d'un workflow (validé à l'enregistrement)
+      tags:
+        - workflows
+    patch:
+      description: L'activation lance un run avec l'occurrence courante si elle n'a pas déjà été traitée.
+      operationId: WorkflowsController_setEnabled
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetWorkflowEnabledDto"
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : WORKFLOW_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_NOT_FOUND
+        "409":
+          description: "Conflit : SERVICE_NOT_CONNECTED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - SERVICE_NOT_CONNECTED
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Activer ou désactiver un workflow
+      tags:
+        - workflows
+    delete:
+      operationId: WorkflowsController_remove
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Workflow supprimé
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : WORKFLOW_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_NOT_FOUND
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Supprimer un workflow
+      tags:
+        - workflows
+  /api/workflows/{id}/runs:
+    get:
+      operationId: WorkflowsController_runs
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: limit
+          required: false
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          required: false
+          in: query
+          description: Curseur renvoyé par la page précédente
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPageDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : WORKFLOW_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - WORKFLOW_NOT_FOUND
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Historique des exécutions d'un workflow, par pages
+      tags:
+        - workflows
+  /api/runs/{runId}:
+    get:
+      operationId: RunsController_get
+      parameters:
+        - name: runId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDto"
+        "400":
+          description: "Requête invalide : VALIDATION_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - VALIDATION_ERROR
+        "401":
+          description: "Non authentifié : UNAUTHENTICATED"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - UNAUTHENTICATED
+        "404":
+          description: "Introuvable : RUN_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - RUN_NOT_FOUND
+        "500":
+          description: "Erreur interne : INTERNAL_ERROR"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponseDto"
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - INTERNAL_ERROR
+      security:
+        - sessionCookie: []
+        - bearer: []
+      summary: Une exécution et le statut de chacune de ses étapes
+      tags:
+        - runs
+info:
+  title: AREA API
+  description: |-
+    API du serveur AREA, contrat entre le serveur et les clients web et mobile.
+
+    Les routes du MVP sont toutes décrites ; celles qui ne sont pas encore codées répondent `501 NOT_IMPLEMENTED`.
+
+    Toutes les erreurs ont la même forme (`ErrorResponseDto`) : un `code` stable que les clients traduisent.
+
+    **À valider (questions Q1, Q3 et Q12 de doc/Frontend/WEB_API_NEEDS.md)** : le web s'authentifie par un cookie `HttpOnly`,
+    le mobile par un jeton `Bearer` ; la connexion OIDC du mobile se termine par `POST /api/auth/oidc/exchange`.
+  version: 0.1.0
+  contact: {}
+tags: []
+servers:
+  - url: /
+    description: Serveur qui sert cette description
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: area_session
+      description: Session du client web
+    bearer:
+      scheme: bearer
+      bearerFormat: JWT
+      type: http
+      description: Jeton d'accès du client mobile
+  schemas:
+    ErrorDetailDto:
+      type: object
+      properties:
+        nodeId:
+          type: string
+          description: Nœud en cause (absent si le problème concerne tout le workflow)
+          example: node_2
+        field:
+          type: string
+          description: Champ ou paramètre en cause
+          example: params.text
+        rule:
+          type: string
+          description: "Règle non respectée ou contrainte du champ. Pour `WORKFLOW_INVALID` : TRIGGER_MISSING, MULTIPLE_TRIGGERS, NO_REACTION, MULTIPLE_CONDITIONS, NESTED_CONDITION, INVALID_STRUCTURE, UNKNOWN_COMPONENT, WRONG_COMPONENT_KIND, PARAM_REQUIRED, PARAM_INVALID, REFERENCE_MALFORMED, REFERENCE_UNKNOWN_NODE, REFERENCE_TO_LATER_NODE, REFERENCE_OTHER_BRANCH, REFERENCE_UNKNOWN_KEY, REFERENCE_NOT_ALLOWED, OPERATOR_INVALID"
+          example: REFERENCE_TO_LATER_NODE
+    ErrorResponseDto:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Code stable, traduit par les clients
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          description: Texte de débogage, jamais affiché à l'utilisateur
+        details:
+          description: Un élément par champ ou par problème
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetailDto"
+      required:
+        - code
+        - message
+    RegisterDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: alice@example.com
+        username:
+          type: string
+          example: alice
+          minLength: 3
+          maxLength: 32
+        password:
+          type: string
+          minLength: 12
+          description: Jamais renvoyé ni journalisé
+        locale:
+          type: string
+          enum:
+            - fr
+            - en
+          description: Langue de l'email de confirmation
+      required:
+        - email
+        - username
+        - password
+        - locale
+    RegisteredUserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c
+        email:
+          type: string
+          example: alice@example.com
+      required:
+        - id
+        - email
+    ConfirmAccountDto:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Jeton à usage unique reçu par email, valable 24 h
+      required:
+        - token
+    ResendConfirmationDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: alice@example.com
+      required:
+        - email
+    LoginDto:
+      type: object
+      properties:
+        identifier:
+          type: string
+          description: Email ou nom d'utilisateur
+          example: alice
+        password:
+          type: string
+      required:
+        - identifier
+        - password
+    LinkedProviderDto:
+      type: object
+      properties:
+        provider:
+          type: string
+          example: google
+      required:
+        - provider
+    CurrentUserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c
+        email:
+          type: string
+          example: alice@example.com
+        username:
+          type: string
+          example: alice
+        identities:
+          type: array
+          items:
+            $ref: "#/components/schemas/LinkedProviderDto"
+      required:
+        - id
+        - email
+        - username
+        - identities
+    SessionTokensDto:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "Jeton d'accès, envoyé en `Authorization: Bearer`"
+        refreshToken:
+          type: string
+          description: Jeton de rafraîchissement à usage unique (rotation)
+        expiresIn:
+          type: number
+          description: Durée de validité du jeton d'accès, en secondes
+          example: 900
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+    SessionDto:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/CurrentUserDto"
+        tokens:
+          description: "Présent seulement pour le mobile (en-tête `X-Area-Client: mobile`). Proposition à valider (Q1)."
+          allOf:
+            - $ref: "#/components/schemas/SessionTokensDto"
+      required:
+        - user
+    RefreshSessionDto:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          description: "Mobile seulement : jeton de rafraîchissement. Le web n'envoie rien, le cookie suffit. Proposition à valider (Q3)."
+    IdentityProviderDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: google
+        name:
+          type: string
+          example: Google
+      required:
+        - id
+        - name
+    OidcExchangeDto:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Code à usage unique reçu dans le lien de retour vers l'application
+        codeVerifier:
+          type: string
+          description: Vérificateur PKCE généré par l'application au démarrage du flux
+      required:
+        - code
+        - codeVerifier
+    LinkedIdentityDto:
+      type: object
+      properties:
+        provider:
+          type: string
+          example: google
+        linkedAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+      required:
+        - provider
+        - linkedAt
+    LinkIdentityDto:
+      type: object
+      properties:
+        returnTo:
+          type: string
+          description: Chemin relatif de l'application où revenir
+          example: /settings
+    AuthorizationUrlDto:
+      type: object
+      properties:
+        authorizationUrl:
+          type: string
+          description: Adresse du fournisseur où envoyer l'utilisateur
+      required:
+        - authorizationUrl
+    LocalizedTextDto:
+      type: object
+      properties:
+        fr:
+          type: string
+          example: Envoyer un message
+        en:
+          type: string
+          example: Send a message
+      required:
+        - fr
+        - en
+    OperatorDto:
+      type: object
+      properties:
+        id:
+          type: string
+          enum: &a2
+            - equals
+            - contains
+            - greater_than
+            - less_than
+        label:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        types:
+          type: array
+          description: Types de valeur compatibles
+          items:
+            type: string
+            enum: &a1
+              - string
+              - number
+              - boolean
+      required:
+        - id
+        - label
+        - types
+    ComponentParamDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: text
+        type:
+          type: string
+          enum:
+            - string
+            - text
+            - number
+            - boolean
+            - enum
+            - url
+            - email
+            - duration
+        required:
+          type: boolean
+        acceptsReferences:
+          type: boolean
+          description: Le paramètre accepte des références `{{ nœud.clé }}`
+        label:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        default:
+          type: string
+          description: Valeur par défaut
+        values:
+          description: Valeurs possibles quand `type` vaut `enum`
+          type: array
+          items:
+            type: string
+        maxLength:
+          type: number
+        min:
+          type: number
+        max:
+          type: number
+      required:
+        - name
+        - type
+        - required
+        - acceptsReferences
+        - label
+    PublishedKeyDto:
+      type: object
+      properties:
+        key:
+          type: string
+          example: title
+        type:
+          type: string
+          enum: *a1
+        label:
+          $ref: "#/components/schemas/LocalizedTextDto"
+      required:
+        - key
+        - type
+        - label
+    ComponentDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: discord_send_message
+        name:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        description:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        params:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentParamDto"
+        publishes:
+          description: Clés publiées, utilisables par les nœuds suivants
+          type: array
+          items:
+            $ref: "#/components/schemas/PublishedKeyDto"
+      required:
+        - id
+        - name
+        - description
+        - params
+        - publishes
+    CatalogServiceDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: discord
+        name:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        description:
+          $ref: "#/components/schemas/LocalizedTextDto"
+        connection:
+          type: string
+          enum:
+            - oauth2
+            - none
+          description: "`oauth2` : l'utilisateur doit connecter le service"
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentDto"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentDto"
+      required:
+        - id
+        - name
+        - description
+        - connection
+        - actions
+        - reactions
+    AboutDto:
+      type: object
+      properties:
+        version:
+          type: number
+          description: Version du format du catalogue
+          example: 1
+        operators:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperatorDto"
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogServiceDto"
+      required:
+        - version
+        - operators
+        - services
+    ServiceConnectionDto:
+      type: object
+      properties:
+        serviceId:
+          type: string
+          example: discord
+        status:
+          type: string
+          enum:
+            - connected
+            - not_connected
+            - reconnect_required
+            - not_required
+        account:
+          type: string
+          nullable: true
+          description: Compte connecté chez le fournisseur (nom affichable), `null` si non connecté
+          example: "Salon #area-alerts"
+      required:
+        - serviceId
+        - status
+        - account
+    ConnectServiceDto:
+      type: object
+      properties:
+        returnTo:
+          type: string
+          description: Chemin relatif de l'application où revenir
+          example: /services
+    ConditionNodeDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: node_1
+        type:
+          type: string
+          enum:
+            - condition
+        left:
+          type: string
+          description: Valeur testée, souvent une référence
+          example: "{{ trigger.media_type }}"
+        operator:
+          type: string
+          enum: *a2
+        right:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+          description: Valeur attendue
+          example: image
+      required:
+        - id
+        - type
+        - left
+        - operator
+        - right
+    ReactionNodeDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: node_2
+        type:
+          type: string
+          enum:
+            - reaction
+        component:
+          type: string
+          description: Identifiant de la REAction du catalogue
+          example: discord_send_message
+        params:
+          type: object
+          additionalProperties: true
+          example:
+            text: 🔭 {{ trigger.title }}
+            image: "{{ trigger.url }}"
+        branch:
+          type: string
+          enum:
+            - yes
+            - no
+          description: Branche de la condition. Absent avant la condition, obligatoire après
+      required:
+        - id
+        - type
+        - component
+        - params
+    LastRunDto:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: &a4
+            - running
+            - succeeded
+            - failed
+        startedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - status
+        - startedAt
+    WorkflowSummaryDto:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        enabled:
+          type: boolean
+        state:
+          type: string
+          enum: &a3
+            - active
+            - inactive
+            - paused
+          description: "`paused` : un service nécessaire est à reconnecter (Q5, à valider)"
+        pausedReason:
+          type: string
+          nullable: true
+          description: Code du motif de pause
+          example: SERVICE_RECONNECT_REQUIRED
+        triggerComponent:
+          type: string
+          example: nasa_apod_published
+        reactionCount:
+          type: number
+          example: 2
+        lastRun:
+          nullable: true
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/LastRunDto"
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - enabled
+        - state
+        - triggerComponent
+        - reactionCount
+        - lastRun
+        - updatedAt
+    TriggerDto:
+      type: object
+      properties:
+        component:
+          type: string
+          description: Identifiant de l'Action du catalogue
+          example: nasa_apod_published
+        params:
+          type: object
+          additionalProperties: true
+          example: {}
+      required:
+        - component
+        - params
+    WorkflowDefinitionDto:
+      type: object
+      properties:
+        trigger:
+          $ref: "#/components/schemas/TriggerDto"
+        nodes:
+          type: array
+          description: "Nœuds dans l'ordre d'exécution : au plus une condition, puis les réactions de ses branches"
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ConditionNodeDto"
+              - $ref: "#/components/schemas/ReactionNodeDto"
+            discriminator:
+              propertyName: type
+      required:
+        - trigger
+        - nodes
+    SaveWorkflowDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Photo de l'espace du jour
+          maxLength: 100
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinitionDto"
+      required:
+        - name
+        - definition
+    WorkflowDto:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        enabled:
+          type: boolean
+        state:
+          type: string
+          enum: *a3
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinitionDto"
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - enabled
+        - state
+        - definition
+        - updatedAt
+    ValidateWorkflowDto:
+      type: object
+      properties:
+        definition:
+          $ref: "#/components/schemas/WorkflowDefinitionDto"
+      required:
+        - definition
+    ValidationResultDto:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          enum:
+            - true
+          description: "Toujours `true` : un workflow invalide reçoit une erreur 422"
+      required:
+        - valid
+    SetWorkflowEnabledDto:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required:
+        - enabled
+    RunSummaryDto:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: *a4
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - status
+        - startedAt
+        - finishedAt
+    RunPageDto:
+      type: object
+      properties:
+        items:
+          description: Exécutions, de la plus récente à la plus ancienne
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryDto"
+        nextCursor:
+          type: string
+          nullable: true
+          description: Curseur de la page suivante, `null` en fin de liste
+      required:
+        - items
+        - nextCursor
+    StepErrorDto:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Code traduisible
+          example: MISSING_KEY
+          enum:
+            - MISSING_KEY
+            - SERVICE_ERROR
+            - SERVICE_RECONNECT_REQUIRED
+            - TIMEOUT
+        key:
+          type: string
+          description: Clé manquante, pour `MISSING_KEY`
+          example: url
+      required:
+        - code
+    RunStepDto:
+      type: object
+      properties:
+        nodeId:
+          type: string
+          example: node_2
+        status:
+          type: string
+          enum:
+            - succeeded
+            - failed
+            - not_reached
+        branch:
+          type: string
+          enum:
+            - yes
+            - no
+          description: Branche suivie, pour la condition
+        outputs:
+          type: object
+          additionalProperties: true
+          description: Données publiées par l'étape, sans aucun jeton
+        error:
+          nullable: true
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/StepErrorDto"
+      required:
+        - nodeId
+        - status
+        - outputs
+    RunDto:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: *a4
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        workflowId:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunStepDto"
+      required:
+        - id
+        - status
+        - startedAt
+        - finishedAt
+        - workflowId
+        - steps

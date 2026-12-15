@@ -46,16 +46,29 @@ Le serveur utilise Drizzle ORM avec le pilote PostgreSQL `pg`.
 [L'ADR-001](../../doc/architecture/decisions/ADR-001-drizzle-persistence.md)
 documente ce choix. La configuration de Drizzle Kit
 (`drizzle.config.ts`) pointe vers `db/schema.ts` pour le schéma et
-`db/migrations/` pour les migrations versionnées. Le schéma définit les
-comptes et les identités externes. La première migration U3 sera générée
-à partir de ce schéma.
+`db/migrations/` pour les migrations versionnées. La première migration
+crée les comptes et les identités externes.
 
 Depuis `project/backend`, Drizzle Kit génère les migrations avec
 `npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
 les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de
 connexion PostgreSQL dans la variable d'environnement `DATABASE_URL`.
-Le démarrage du serveur et les tests existants restent indépendants de
-PostgreSQL à cette étape.
+Le démarrage du serveur et `npm test` restent indépendants de PostgreSQL.
+
+### Tests d'intégration PostgreSQL
+
+Depuis `project/backend`, après `npm ci`, lancer la suite avec un
+utilisateur non-root et les binaires PostgreSQL 16 disponibles :
+
+```bash
+sh test/db/testPostgres.sh
+```
+
+Le script cherche les binaires dans `/usr/lib/postgresql/16/bin` par défaut.
+Définir `PG_BIN_DIR` si `postgres`, `initdb` et `pg_ctl` sont installés
+ailleurs. La suite démarre une instance vide sur un socket Unix privé, applique
+la migration avec Drizzle Kit et vérifie les contraintes. Le script arrête
+l'instance et supprime son répertoire temporaire à la sortie.
 
 ## Organisation
 

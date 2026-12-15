@@ -45,6 +45,17 @@ base appartient à la couche de persistance.
 
 ## Résultat observé
 
-À compléter après la mise en œuvre d'U3 avec le résultat de l'application de
-la migration sur PostgreSQL et des vérifications des contraintes d'unicité
-et de rattachement.
+Les 11 tests d'intégration U3 ont réussi sur PostgreSQL 16.16, dans une
+instance temporaire accessible par socket Unix privé. La migration a créé les
+deux tables sur une base vide. PostgreSQL a accepté un compte local avec son
+hash, un compte OIDC sans hash et plusieurs identités pour un même compte.
+Un compte créé sans confirmation explicite est resté non confirmé.
+
+La base a refusé les doublons d'email, de nom d'utilisateur et de couple
+fournisseur/`sub`, ainsi que les identités rattachées à un compte inexistant.
+La suppression d'un compte a supprimé ses identités en cascade tout en
+conservant celles d'un autre compte. Une seconde exécution de
+`drizzle-kit migrate` a conservé les données et l'unique entrée du journal.
+
+La procédure est décrite dans le
+[README du serveur](../../../project/backend/README.md#tests-dintégration-postgresql).

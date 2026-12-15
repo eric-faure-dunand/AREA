@@ -1,0 +1,58 @@
+name: Mobile client
+
+# Vérifications du client mobile (M2) : elles ne tournent que si la
+# contribution touche le client mobile ou cette CI.
+on:
+  pull_request:
+    paths:
+      - "project/mobile/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [dev, prod]
+    paths:
+      - "project/mobile/**"
+      - ".github/workflows/mobile.yml"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: project/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: project/mobile/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+
+  apk:
+    # Construit l'APK avec le même Dockerfile que le Docker Compose (#113).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # L'image de build Android pèse environ 8 Go : on retire des outils
+      # préinstallés inutiles ici pour ne pas manquer de place.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build the APK image
+        run: docker build -t area-mobile project/mobile
+
+      - name: Check the APK is produced
+        run: |
+          mkdir -p apk
+          docker run --rm -v "$PWD/apk:/apk" area-mobile
+          test -s apk/client.apk
+          ls -lh apk/client.apk

@@ -22,6 +22,12 @@ server {
     proxy_set_header Host $host;
   }
 
+  location = /client.apk {
+    alias /apk/client.apk;
+    types { }
+    default_type application/vnd.android.package-archive;
+  }
+
   location / {
     try_files $uri $uri/ /index.html;
   }

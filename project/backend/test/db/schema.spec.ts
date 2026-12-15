@@ -5,6 +5,15 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import { externalIdentities, users } from "../../db/schema";
 
 describe("Schéma Drizzle des comptes", () => {
+  it("déclare la langue du compte comme texte nullable sans valeur par défaut", () => {
+    const { checks } = getTableConfig(users);
+    assert.equal(users.locale.getSQLType(), "text");
+    assert.equal(users.locale.notNull, false);
+    assert.equal(users.locale.hasDefault, false);
+    assert.deepEqual(users.locale.enumValues, ["fr", "en"]);
+    assert.ok(checks.some((constraint) => constraint.name === "ck_users_locale"));
+  });
+
   it("déclare une clé primaire UUID générée et des horodatages par table", () => {
     for (const table of [users, externalIdentities]) {
       const { name, primaryKeys } = getTableConfig(table);

@@ -52,6 +52,12 @@ documente ce choix. La configuration de Drizzle Kit
 `db/migrations/` pour les migrations versionnées. La première migration
 crée les comptes et les identités externes.
 
+`users.locale` stocke la préférence linguistique du compte (`fr` ou `en`).
+La colonne accepte `NULL` et n'a pas de valeur par défaut. Les comptes déjà
+présents lors de la migration et les comptes OIDC sans préférence peuvent
+donc rester sans langue. L'inscription locale U4 renseignera la préférence
+transmise par le client pour les emails de confirmation U5.
+
 Depuis `project/backend`, Drizzle Kit génère les migrations avec
 `npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
 les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de

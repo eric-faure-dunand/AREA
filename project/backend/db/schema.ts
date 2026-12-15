@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   foreignKey,
   pgTable,
   primaryKey,
@@ -13,6 +15,7 @@ export const users = pgTable("users", {
   id: uuid("id").defaultRandom().notNull(),
   email: text("email").notNull(),
   username: text("username").notNull(),
+  locale: text("locale", { enum: ["fr", "en"] }),
   passwordHash: text("password_hash"),
   confirmed: boolean("confirmed").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -21,6 +24,7 @@ export const users = pgTable("users", {
   primaryKey({ name: "pk_users", columns: [table.id] }),
   unique("uq_users_email").on(table.email),
   unique("uq_users_username").on(table.username),
+  check("ck_users_locale", sql`${table.locale} in ('fr', 'en')`),
 ]);
 
 export const externalIdentities = pgTable("external_identities", {

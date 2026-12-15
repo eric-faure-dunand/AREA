@@ -8,6 +8,13 @@
       "when": 1797334042808,
       "tag": "0000_account_and_external_identity_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797347357552,
+      "tag": "0001_account_locale",
+      "breakpoints": true
     }
   ]
 }

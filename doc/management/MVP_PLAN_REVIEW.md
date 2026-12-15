@@ -5,7 +5,7 @@ Ce document est l'analyse du plan demandée au MVP (tâche MVP-8 de [MVP_DELIVER
 | Partie | Issue | État |
 |---|---|---|
 | 1. État des lieux du plan du Milestone 1 | [#137](https://github.com/eric-faure-dunand/AREA/issues/137) | **Rédigée** (section 1) |
-| 2. Changements significatifs | [#138](https://github.com/eric-faure-dunand/AREA/issues/138) | À rédiger |
+| 2. Changements significatifs | [#138](https://github.com/eric-faure-dunand/AREA/issues/138) | **Rédigée** (section 2) |
 | 3. Analyse de chaque changement | [#139](https://github.com/eric-faure-dunand/AREA/issues/139) | À rédiger |
 | 4. Plan restant mis à jour | [#140](https://github.com/eric-faure-dunand/AREA/issues/140) | À rédiger |
 | 5. Révisions reportées dans la documentation | [#141](https://github.com/eric-faure-dunand/AREA/issues/141) | À rédiger |
@@ -155,3 +155,28 @@ La décision de #142 change aussi le rôle d'AI-NODE (AN-1 à AN-4), désormais 
 | Construction et lancement | D2 | Ajouter le socle Compose et ses configurations d'environnement d'exemple : réseaux,… | Eric et Ana | 1 | Non commencée |
 | Documentation technique | TD-1 | Créer les squelettes des documents de archi/ et un index dans archi/, avec les règles de r | Soha | 1 | Non commencée |
 | Livrables du MVP | MVP-1 | Vérifier le périmètre et les critères du MVP ; consigner les responsables et les… | Eric, avec Soha | print 1 | Périmètre clarifié avec le local manager (#109) ; PR #176 ouverte, non mergée |
+
+## 2. Changements significatifs
+
+Changements survenus depuis le Plan (Milestone 1), relevés au **15/12/2026** à partir de la section 1, des documents de décision et de l'historique Git. Cette section les **liste** ; leur analyse (preuve, coût, conséquences) est l'objet de la partie 3 ([#139](https://github.com/eric-faure-dunand/AREA/issues/139)).
+
+| # | Domaine | Changement | Date | Source |
+|---|---|---|---|---|
+| CH-1 | Technologie | Serveur en **NestJS** (TypeScript), alors que les propositions d'architecture envisageaient FastAPI ou Fastify | 02/12 | [BACKEND_SELECTION.md](../Backend/selection/BACKEND_SELECTION.md) |
+| CH-2 | Technologie | Client web en **React + Vite**, alors que la proposition de méthode prévoyait Vue 3 | 02/12 | [FRONTEND_SELECTION.md](../selection/technologies/FRONTEND_SELECTION.md) §5 |
+| CH-3 | Technologie | Client mobile en **React Native (Expo)**, alors que la proposition de méthode prévoyait Flutter ; deux candidats prototypés sur quatre | 04/12 | [FRONTEND_SELECTION.md](../selection/technologies/FRONTEND_SELECTION.md) §7 |
+| CH-4 | Technologie | Accès à PostgreSQL par **Drizzle**, et non Prisma | 15/12 | [ADR-001](../architecture/decisions/ADR-001-drizzle-persistence.md) |
+| CH-5 | Architecture | Builder web en **liste d'étapes** au lieu d'un canvas : WB4 et L12 modifiées | 02/12 | [FRONTEND_SELECTION.md](../selection/technologies/FRONTEND_SELECTION.md) §4, [C11.md](../RNCP/C11.md) |
+| CH-6 | Architecture | Contrat écrit avant le code : besoins du web, puis description OpenAPI du serveur, d'où le web génère ses types | 06/12 – 15/12 | [WEB_API_NEEDS.md](../Frontend/WEB_API_NEEDS.md), PR #177, #197 |
+| CH-7 | Architecture | Définition d'un workflow **imbriquée** (`trigger`, `reactions`, `condition.onTrue` / `onFalse`) à la place du graphe de nœuds reliés par `next` | 14/12 | [C12.md](../RNCP/C12.md), PR #187 |
+| CH-8 | Architecture | Stack en trois conteneurs (`server`, `client_web`, `client_mobile`) ; le web relaie l'API et sert l'APK | 14/12 | [C7.md](../RNCP/C7.md), PR #192 |
+| CH-9 | Périmètre | Les **deux clients** sont attendus au MVP ; le mobile couvre tout le parcours, l'APK est produit par la stack | 04/12 | [MVP_SCOPE.md](MVP_SCOPE.md) Q1 |
+| CH-10 | Périmètre | Le workflow du MVP peut être **créé par l'API** : le builder web ne bloque plus le MVP | 04/12 | [MVP_SCOPE.md](MVP_SCOPE.md) Q2 |
+| CH-11 | Périmètre | Première documentation technique **réduite** aux composants, aux conteneurs et à la relecture doc / code ; #132 à #135 reportées au Final | 04/12 | [MVP_SCOPE.md](MVP_SCOPE.md) Q3 |
+| CH-12 | Périmètre | Déploiement du MVP sur un **serveur en ligne** en HTTPS, non prévu au Plan : hébergeur, domaine, certificat et envoi d'e-mails à prévoir | 04/12 | [MVP_SCOPE.md](MVP_SCOPE.md) Q4, Q5 |
+| CH-13 | Périmètre | Liaison et retrait d'un fournisseur au compte web (U13) avancés du Final au MVP | 15/12 | [WEB_API_NEEDS.md](../Frontend/WEB_API_NEEDS.md) §3 |
+| CH-14 | Features | Features engagées au MVP : **ENG-ADR, SYS-BACKUP, AI-NODE** (6 points). SEC-CRYPTO, prévue au Plan pour 2 points observables, devient la feature de secours | 06/12 | [MVP_FEATURES.md](../features/MVP_FEATURES.md) |
+| CH-15 | Répartition | Docker Compose (#114) pris par Florent, alors que le plan le donnait à Eric et Ana (D2) ; points sans responsable apparus avec CH-12 ; attributions en double : écran web des services (CX-5 et C11), ADR de persistance (T5 et AD-3) | 13/12 – 15/12 | Section 1.6, [BUILD_AND_LAUNCH_TASKS.md](tasks/BUILD_AND_LAUNCH_TASKS.md) |
+| CH-16 | Organisation | Preuves rassemblées par compétence RNCP dans `doc/RNCP/`, à côté des ADR | 14/12 | [doc/RNCP/](../RNCP/) |
+| CH-17 | Dates | Le Sprint 1 a été absorbé par la fin du Plan ; premier code produit le 10/12 (serveur #181, mobile #182), client web le 13/12, Compose le 14/12 | 10/12 – 14/12 | Section 1.2, historique Git |
+| CH-18 | Dates | CI commune toujours désactivée (`Build.yml` commenté) ; chaque client a sa propre CI (`web.yml`, PR #198 pour le mobile) en attendant #159 à #162 | 13/12 – 15/12 | [CI.md](../quality/CI.md) |

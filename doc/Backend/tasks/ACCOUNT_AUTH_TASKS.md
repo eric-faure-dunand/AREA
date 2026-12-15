@@ -65,7 +65,7 @@ Estimations en story points (Fibonacci). « Mobile » renvoie aux tâches déjà
 | ID | Tâche | Pts | Responsable | Sprint | Dépend de | Critère d'acceptation |
 |---|---|---|---|---|---|---|
 | U3 | Tables `users` (email et identifiant uniques, hash du mot de passe facultatif, confirmé) et `external_identities` (unique `(fournisseur, sub)`) | 2 | Ana | 1 | Choix de la persistance | Migration commitée ; un doublon d'email ou de `(fournisseur, sub)` est refusé par la base |
-| U4 | Inscription locale : validation des champs, hachage Argon2id, compte non confirmé | 3 | Eric | 1 | U3 | Le mot de passe n'apparaît ni en base ni dans les logs ; un email déjà pris renvoie une erreur décrite dans l'OpenAPI |
+| U4 | Inscription locale : validation des champs, hachage Argon2id, compte non confirmé | 3 | Ana | 1 | U3 | Le mot de passe n'apparaît ni en base ni dans les logs ; un email déjà pris renvoie une erreur décrite dans l'OpenAPI |
 | U5 | Confirmation par email : jeton à usage unique valable 24 h, renvoi du lien, boîte de test dans Docker Compose | 3 | Ana | 1 | U4 | Un lien utilisé deux fois ou expiré est refusé ; l'email est visible dans la boîte de test |
 | U6 | Connexion locale : refus si non confirmé, message générique, émission des jetons de session | 3 | Eric | 2 | U4, U5 | Un mauvais mot de passe et un compte inexistant renvoient le même message |
 | U7 | Rafraîchissement avec rotation et déconnexion (révocation du jeton de rafraîchissement) | 3 | Ana | 2 | U6 | Un jeton de rafraîchissement déjà utilisé est refusé ; après déconnexion, il ne fonctionne plus |
@@ -103,8 +103,8 @@ Côté mobile : M6 (inscription), M7 (connexion locale), M8 (OIDC).
 
 | Membre | Points |
 |---|---|
-| Eric | 16 |
-| Ana | 15 |
+| Eric | 13 |
+| Ana | 18 |
 | Soha | 5 |
 | Hilal | 4 |
 | Florent | 3 |

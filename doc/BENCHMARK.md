@@ -16,7 +16,9 @@ Ce document résume, pour chaque brique du projet, **les candidats comparés, la
 | Lancement | **Docker Compose** | Imposé par le sujet | — | [BUILD_AND_LAUNCH_TASKS.md](management/tasks/BUILD_AND_LAUNCH_TASKS.md) |
 | Intégration continue | **GitHub Actions** | Retenu, à mettre en place | Déjà utilisé pour les notifications et le miroir | [CI.md](quality/CI.md) |
 
-Ce qui reste ouvert, et donc **non justifiable aujourd'hui** : le framework mobile, l'ORM et l'outil de migration (tâche ME1), et la forme du builder web (tâche WB1). Ces choix seront consignés dans des ADR.
+Pour la persistance du serveur, Drizzle ORM et drizzle-kit sont retenus pour U3.
+La décision et sa justification figurent dans
+[l'ADR-001](architecture/decisions/ADR-001-drizzle-persistence.md).
 
 ## 2. Serveur d'application : NestJS
 

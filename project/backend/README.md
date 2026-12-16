@@ -116,6 +116,26 @@ IPv4. Laisser ce profil désactivé sur le serveur du MVP.
 
 Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
 
+### Transport SMTP du backend
+
+`MailModule` exporte `MailService.sendText({ to, subject, text })`.
+Le transport est créé au premier envoi et réutilisé. Un envoi qui se
+termine avec succès indique que le relais SMTP a accepté le message.
+
+| Variable | Configuration |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` | Hôte et port du relais. Pour Mailpit, utiliser `mailpit:1025` depuis Compose ou `127.0.0.1:1025` depuis l’hôte. |
+| `MAIL_FROM` | Adresse d’expédition seule, sans nom d’affichage. |
+| `SMTP_SECURE` | `true` pour TLS direct. La valeur par défaut est `false`. |
+| `SMTP_REQUIRE_TLS` | `true` pour exiger STARTTLS. La valeur par défaut est `false`. |
+| `SMTP_USER`, `SMTP_PASSWORD` | À renseigner ensemble pour un relais authentifié. Mailpit fonctionne sans ces variables. |
+
+Une configuration absente ou invalide fait échouer l’envoi sans empêcher
+le démarrage du serveur. En production, le service exige TLS, des
+identifiants et un certificat valide. Les délais sont de cinq secondes
+pour DNS, la connexion et la salutation SMTP, et de dix secondes pour
+l’inactivité du socket.
+
 ## Hachage des mots de passe
 
 `PasswordModule` exporte `PasswordService` pour l'inscription locale (U4)

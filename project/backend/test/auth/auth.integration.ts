@@ -2,14 +2,15 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { HttpException } from "@nestjs/common";
+import { HttpException, INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
-import { eq, or } from "drizzle-orm";
+import { count, eq, or } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import request from "supertest";
 import { externalIdentities, users } from "../../db/schema";
-import { AuthModule } from "../../src/auth/auth.module";
+import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
@@ -17,6 +18,8 @@ import { PasswordService } from "../../src/auth/password/password.service";
 import { DatabaseService } from "../../src/database/database.service";
 
 const PASSWORD = "  Mot de Passe É🔐  ";
+const REGISTER_PATH = "/api/auth/register";
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function assertConflict(error: unknown, code: string): void {
   assert.ok(error instanceof HttpException);
@@ -29,6 +32,7 @@ function assertConflict(error: unknown, code: string): void {
 
 describe("Inscription locale sur PostgreSQL", () => {
   let moduleRef: TestingModule;
+  let app: INestApplication;
   let auth: AuthService;
   let database: DatabaseService;
   let passwords: PasswordService;
@@ -46,7 +50,7 @@ describe("Inscription locale sur PostgreSQL", () => {
     }
 
     url.pathname = "/registration_test";
-    moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+    moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(new ConfigService({ DATABASE_URL: url.href }))
       .compile();
@@ -54,10 +58,16 @@ describe("Inscription locale sur PostgreSQL", () => {
     database = moduleRef.get(DatabaseService);
     passwords = moduleRef.get(PasswordService);
     await migrate(database.db, { migrationsFolder: "db/migrations" });
+    app = moduleRef.createNestApplication();
+    await app.init();
   });
 
   after(async () => {
-    await moduleRef?.close();
+    if (app) {
+      await app.close();
+    } else {
+      await moduleRef?.close();
+    }
   });
 
   function registration(
@@ -205,4 +215,118 @@ describe("Inscription locale sur PostgreSQL", () => {
       "USERNAME_TAKEN",
     );
   });
+
+  it("crée réellement les comptes fr et en via la route publique", async () => {
+    for (const locale of ["fr", "en"] as const) {
+      const username = `Http-${locale}`;
+      const email = `http-${locale}@example.test`;
+      const { body } = await request(app.getHttpServer())
+        .post(REGISTER_PATH)
+        .send({
+          email: `  ${email.toUpperCase()}  `,
+          username: `  ${username}  `,
+          password: PASSWORD,
+          locale,
+        })
+        .expect(201);
+      assert.equal(typeof body.id, "string");
+      assert.match(body.id, UUID);
+      assert.deepEqual(body, { id: body.id, email });
+
+      const [stored] = await database.db
+        .select()
+        .from(users)
+        .where(eq(users.id, body.id));
+      assert.ok(stored);
+      assert.equal(stored.email, email);
+      assert.equal(stored.username, username);
+      assert.equal(stored.locale, locale);
+      assert.equal(stored.confirmed, false);
+      assert.ok(stored.passwordHash);
+      assert.match(stored.passwordHash, /^\$argon2id\$/);
+      assert.equal(stored.passwordHash.includes(PASSWORD), false);
+      assert.equal(await passwords.verify(PASSWORD, stored.passwordHash), true);
+    }
+  });
+
+  it("ne crée aucun compte HTTP supplémentaire après un doublon ou une entrée invalide", async () => {
+    const input = registration("HttpInitial");
+    const server = request(app.getHttpServer());
+    const { body } = await server.post(REGISTER_PATH).send(input).expect(201);
+    const [initial] = await database.db
+      .select()
+      .from(users)
+      .where(eq(users.id, body.id));
+    assert.ok(initial);
+    const before = await database.db.select({ total: count() }).from(users);
+
+    await server
+      .post(REGISTER_PATH)
+      .send({
+        ...input,
+        email: ` ${input.email.toUpperCase()} `,
+        username: "HttpAutre",
+      })
+      .expect(409)
+      .expect({ code: "EMAIL_TAKEN", message: "Email already taken" });
+    await server
+      .post(REGISTER_PATH)
+      .send({ ...input, email: "http-autre@example.test" })
+      .expect(409)
+      .expect({ code: "USERNAME_TAKEN", message: "Username already taken" });
+    await server
+      .post(REGISTER_PATH)
+      .send({ ...registration("HttpInvalide"), confirmed: true })
+      .expect(400)
+      .expect({ code: "VALIDATION_ERROR", message: "Invalid request" });
+
+    assert.deepEqual(
+      await database.db.select({ total: count() }).from(users),
+      before,
+    );
+    assert.deepEqual(
+      await database.db.select().from(users).where(eq(users.id, body.id)),
+      [initial],
+    );
+  });
+
+  for (const sharedField of ["email", "username"] as const) {
+    it(`ne crée qu'un compte HTTP pour deux inscriptions concurrentes avec le même ${sharedField}`, async () => {
+      const first = registration(`HttpConcurrent-${sharedField}`);
+      const second = {
+        ...registration(`HttpAutre-${sharedField}`),
+        [sharedField]: first[sharedField],
+      };
+      const server = request(app.getHttpServer());
+      const responses = await Promise.all([
+        server.post(REGISTER_PATH).send(first),
+        server.post(REGISTER_PATH).send(second),
+      ]);
+      assert.deepEqual(
+        responses.map((response) => response.status).sort(),
+        [201, 409],
+      );
+      const success = responses.find((response) => response.status === 201);
+      const conflict = responses.find((response) => response.status === 409);
+      assert.ok(success && conflict);
+      assert.deepEqual(
+        conflict.body,
+        sharedField === "email"
+          ? { code: "EMAIL_TAKEN", message: "Email already taken" }
+          : { code: "USERNAME_TAKEN", message: "Username already taken" },
+      );
+      const accounts = await database.db
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(
+          or(
+            eq(users.email, first.email),
+            eq(users.email, second.email),
+            eq(users.username, first.username),
+            eq(users.username, second.username),
+          ),
+        );
+      assert.deepEqual(accounts, [success.body]);
+    });
+  }
 });

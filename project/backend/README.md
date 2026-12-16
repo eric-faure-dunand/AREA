@@ -130,12 +130,42 @@ déclenche une erreur générique sans données sensibles.
 
 ## Inscription locale
 
-`AuthService.register` reçoit le DTO validé, hache le mot de passe, crée
-un compte non confirmé et renvoie uniquement son identifiant et son email.
-Les contraintes PostgreSQL tranchent les inscriptions concurrentes.
-Une violation d'unicité sur `uq_users_email` ou `uq_users_username` est
-traduite en `EMAIL_TAKEN` ou `USERNAME_TAKEN`. Les autres échecs renvoient
-`INTERNAL_ERROR` sans transmettre les détails de Drizzle ou de PostgreSQL.
+`POST /api/auth/register` est publique. Démarrer le backend avec
+`DATABASE_URL` configurée et les migrations appliquées, puis envoyer une
+requête avec des données fictives :
+
+```bash
+curl -i http://127.0.0.1:3000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"Alice@EXAMPLE.TEST","username":"AliceDev","password":"Mot de passe fictif","locale":"fr"}'
+```
+
+Exemple de corps de réponse HTTP 201 :
+
+```json
+{"id":"c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c","email":"alice@example.test"}
+```
+
+Le DTO retire les espaces externes de l'email et du nom d'utilisateur.
+L'email est mis en minuscules ; le nom d'utilisateur conserve sa casse.
+Le mot de passe est transmis tel quel au hachage. Le compte reste non
+confirmé. La confirmation par email sera implémentée dans U5.
+
+| HTTP | Code | Cas |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Le corps reçu ne respecte pas le DTO |
+| 409 | `EMAIL_TAKEN` | L'email normalisé est déjà utilisé |
+| 409 | `USERNAME_TAKEN` | Le nom d'utilisateur est déjà utilisé |
+| 500 | `INTERNAL_ERROR` | Échec technique du hachage ou de la persistance |
+
+PostgreSQL tranche les inscriptions concurrentes via ses contraintes
+d'unicité. Sur cette route, les erreurs de syntaxe JSON reçoivent aussi
+`400 VALIDATION_ERROR` avant la validation du DTO. Un corps trop
+volumineux reçoit `413`.
+
+Depuis `project/backend`, lancer `npm test` pour les tests backend et
+`sh test/db/testPostgres.sh` pour les tests sur PostgreSQL 16 isolé,
+dont le parcours HTTP complet et les inscriptions concurrentes.
 
 ## Organisation
 

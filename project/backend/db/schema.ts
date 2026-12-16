@@ -43,3 +43,29 @@ export const externalIdentities = pgTable("external_identities", {
     foreignColumns: [users.id],
   }).onDelete("cascade"),
 ]);
+
+export const accountConfirmationTokens = pgTable(
+  "account_confirmation_tokens",
+  {
+    userId: uuid("user_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pk_account_confirmation_tokens",
+      columns: [table.userId],
+    }),
+    unique("uq_account_confirmation_tokens_hash").on(table.tokenHash),
+    check(
+      "ck_account_confirmation_tokens_hash",
+      sql`${table.tokenHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    foreignKey({
+      name: "fk_account_confirmation_tokens_user_id",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+  ],
+);

@@ -52,11 +52,31 @@ documente ce choix. La configuration de Drizzle Kit
 `db/migrations/` pour les migrations versionnées. La première migration
 crée les comptes et les identités externes.
 
+`users.locale` stocke la préférence linguistique du compte (`fr` ou `en`).
+La colonne accepte `NULL` et n'a pas de valeur par défaut. Les comptes déjà
+présents lors de la migration et les comptes OIDC sans préférence peuvent
+donc rester sans langue. L'inscription locale U4 renseignera la préférence
+transmise par le client pour les emails de confirmation U5.
+
 Depuis `project/backend`, Drizzle Kit génère les migrations avec
 `npx drizzle-kit generate` sans connexion à PostgreSQL. Pour appliquer
 les migrations avec `npx drizzle-kit migrate`, fournir la chaîne de
 connexion PostgreSQL dans la variable d'environnement `DATABASE_URL`.
-Le démarrage du serveur et `npm test` restent indépendants de PostgreSQL.
+
+Les modules NestJS qui accèdent à la base importent `DatabaseModule` et
+injectent `DatabaseService`. La propriété `db` fournit le client Drizzle
+typé avec le schéma commun. Tous ces modules partagent le pool de l'instance
+du serveur, fermé à l'arrêt de NestJS.
+
+- Sans `DATABASE_URL`, le serveur démarre et `GET /health` répond normalement.
+  Une opération qui demande le client Drizzle reçoit une erreur de configuration.
+- Une URL non vide et invalide empêche le démarrage. Le message indique la
+  variable en cause sans afficher sa valeur.
+- Si l'URL est valide mais que PostgreSQL est indisponible, le serveur démarre
+  et `GET /health` répond normalement. Le pool ouvre la connexion à la première
+  requête. Celle-ci échoue si la connexion ne peut pas être établie, avec un
+  délai d'acquisition maximal de cinq secondes. Les modules métier traitent
+  ces erreurs avant de produire une réponse HTTP.
 
 ### Tests d'intégration PostgreSQL
 
@@ -70,8 +90,10 @@ sh test/db/testPostgres.sh
 Le script cherche les binaires dans `/usr/lib/postgresql/16/bin` par défaut.
 Définir `PG_BIN_DIR` si `postgres`, `initdb` et `pg_ctl` sont installés
 ailleurs. La suite démarre une instance vide sur un socket Unix privé, applique
-la migration avec Drizzle Kit et vérifie les contraintes. Le script arrête
-l'instance et supprime son répertoire temporaire à la sortie.
+la migration avec Drizzle Kit et vérifie les contraintes. Elle teste aussi
+les requêtes via le fournisseur partagé, l'indisponibilité de la base et la
+fermeture du pool. Le script arrête l'instance et supprime son répertoire
+temporaire à la sortie.
 
 ## Boîte mail de développement
 
@@ -94,6 +116,57 @@ IPv4. Laisser ce profil désactivé sur le serveur du MVP.
 
 Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
 
+## Hachage des mots de passe
+
+`PasswordModule` exporte `PasswordService` pour l'inscription locale (U4)
+et la future connexion locale (U6). Le service utilise Argon2id avec
+19 456 KiB de mémoire, deux itérations, un degré de parallélisme et un
+sel aléatoire généré par `argon2`. Le mot de passe est transmis sans
+transformation.
+
+`verify(password, passwordHash)` renvoie `false` quand le mot de passe
+ne correspond pas. Un hash invalide ou un échec de la bibliothèque
+déclenche une erreur générique sans données sensibles.
+
+## Inscription locale
+
+`POST /api/auth/register` est publique. Démarrer le backend avec
+`DATABASE_URL` configurée et les migrations appliquées, puis envoyer une
+requête avec des données fictives :
+
+```bash
+curl -i http://127.0.0.1:3000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"Alice@EXAMPLE.TEST","username":"AliceDev","password":"Mot de passe fictif","locale":"fr"}'
+```
+
+Exemple de corps de réponse HTTP 201 :
+
+```json
+{"id":"c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c","email":"alice@example.test"}
+```
+
+Le DTO retire les espaces externes de l'email et du nom d'utilisateur.
+L'email est mis en minuscules ; le nom d'utilisateur conserve sa casse.
+Le mot de passe est transmis tel quel au hachage. Le compte reste non
+confirmé. La confirmation par email sera implémentée dans U5.
+
+| HTTP | Code | Cas |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Le corps reçu ne respecte pas le DTO |
+| 409 | `EMAIL_TAKEN` | L'email normalisé est déjà utilisé |
+| 409 | `USERNAME_TAKEN` | Le nom d'utilisateur est déjà utilisé |
+| 500 | `INTERNAL_ERROR` | Échec technique du hachage ou de la persistance |
+
+PostgreSQL tranche les inscriptions concurrentes via ses contraintes
+d'unicité. Sur cette route, les erreurs de syntaxe JSON reçoivent aussi
+`400 VALIDATION_ERROR` avant la validation du DTO. Un corps trop
+volumineux reçoit `413`.
+
+Depuis `project/backend`, lancer `npm test` pour les tests backend et
+`sh test/db/testPostgres.sh` pour les tests sur PostgreSQL 16 isolé,
+dont le parcours HTTP complet et les inscriptions concurrentes.
+
 ## Organisation
 
 ```text
@@ -101,6 +174,7 @@ src/
 ├── main.ts              Démarrage du serveur (port, arrêt propre)
 ├── listenPort.ts        Calcul du port d'écoute à partir de PORT
 ├── app.module.ts        Module racine
+├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
@@ -108,12 +182,13 @@ src/
 test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
+├── database/            Tests du fournisseur PostgreSQL
 ├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```
 
 `test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` n'est pas un test : il produit les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js`).
 
-Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur) et `dist/test/` (tests) ; l'image ne contient que `dist/src/`.
+Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur), `dist/db/` (schéma) et `dist/test/` (tests). L'image contient le serveur et le schéma compilés.
 
 Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.

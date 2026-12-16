@@ -1,0 +1,140 @@
+// Vérifie l'orchestration et les erreurs du service sans connexion PostgreSQL.
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { HttpException } from "@nestjs/common";
+import { Test, TestingModule } from "@nestjs/testing";
+import { DrizzleQueryError } from "drizzle-orm";
+import { DatabaseError } from "pg";
+import { users } from "../../db/schema";
+import { AuthModule } from "../../src/auth/auth.module";
+import { AuthService } from "../../src/auth/auth.service";
+import { RegisterDto } from "../../src/auth/dto/register.dto";
+import { PasswordService } from "../../src/auth/password/password.service";
+import { DatabaseService } from "../../src/database/database.service";
+
+const INPUT: RegisterDto = {
+  email: "alice@example.test",
+  username: "AliceDev",
+  password: "  Mot de Passe É🔐  ",
+  locale: "fr",
+};
+const HASH = "hash-factice";
+const REGISTERED_USER = { id: "uuid-factice", email: INPUT.email };
+
+function databaseError(code: string, constraint?: string): DrizzleQueryError {
+  const cause = new DatabaseError("Détail PostgreSQL factice", 0, "error");
+  cause.code = code;
+  cause.constraint = constraint;
+  return new DrizzleQueryError("INSERT INTO users ...", [HASH], cause);
+}
+
+async function expectError(
+  registration: Promise<unknown>,
+  status: number,
+  code: string,
+  message: string,
+): Promise<void> {
+  await assert.rejects(registration, (error: unknown) => {
+    assert.ok(error instanceof HttpException);
+    assert.equal(error.getStatus(), status);
+    assert.deepEqual(error.getResponse(), { code, message });
+    assert.equal(error.cause, undefined);
+    return true;
+  });
+}
+
+describe("AuthService.register", () => {
+  let moduleRef: TestingModule;
+  let service: AuthService;
+  const hash = mock.fn(async (_password: string) => HASH);
+  const returning = mock.fn(async (_columns: unknown) => [REGISTERED_USER]);
+  const values = mock.fn((_user: typeof users.$inferInsert) => ({ returning }));
+  const insert = mock.fn((_table: typeof users) => ({ values }));
+
+  beforeEach(async () => {
+    moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+      .overrideProvider(DatabaseService)
+      .useValue({ db: { insert } })
+      .overrideProvider(PasswordService)
+      .useValue({ hash })
+      .compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  afterEach(async () => {
+    await moduleRef.close();
+    for (const method of [hash, insert, values, returning]) {
+      method.mock.resetCalls();
+    }
+  });
+
+  it("injecte les services, persiste le compte non confirmé et projette id et email", async () => {
+    const result = await service.register({
+      ...INPUT,
+      ...{ confirmed: true, passwordHash: "hash-injecté-factice" },
+    });
+
+    assert.deepEqual(
+      hash.mock.calls.map((call) => call.arguments),
+      [[INPUT.password]],
+    );
+    assert.equal(insert.mock.callCount(), 1);
+    assert.equal(insert.mock.calls[0].arguments[0], users);
+    assert.deepEqual(values.mock.calls[0].arguments[0], {
+      email: INPUT.email,
+      username: INPUT.username,
+      passwordHash: HASH,
+      locale: "fr",
+      confirmed: false,
+    });
+    assert.deepEqual(returning.mock.calls[0].arguments[0], {
+      id: users.id,
+      email: users.email,
+    });
+    assert.deepEqual(result, REGISTERED_USER);
+  });
+
+  it("traduit uniquement les violations d'unicité de l'email et du nom d'utilisateur", async () => {
+    for (const [constraint, code, message] of [
+      ["uq_users_email", "EMAIL_TAKEN", "Email already taken"],
+      ["uq_users_username", "USERNAME_TAKEN", "Username already taken"],
+    ]) {
+      returning.mock.mockImplementationOnce(async () => {
+        throw databaseError("23505", constraint);
+      });
+      await expectError(service.register(INPUT), 409, code, message);
+    }
+  });
+
+  it("masque les contraintes inconnues et les erreurs techniques PostgreSQL", async () => {
+    for (const error of [
+      databaseError("23505", "uq_autre_contrainte"),
+      databaseError("08006", "uq_users_email"),
+      new Error("postgresql://test:secret-factice@localhost/db"),
+    ]) {
+      returning.mock.mockImplementationOnce(async () => {
+        throw error;
+      });
+      await expectError(
+        service.register(INPUT),
+        500,
+        "INTERNAL_ERROR",
+        "Internal error",
+      );
+    }
+  });
+
+  it("masque une erreur du hachage et ne tente aucune insertion", async () => {
+    hash.mock.mockImplementationOnce(async () => {
+      throw new Error(INPUT.password);
+    });
+    await expectError(
+      service.register(INPUT),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.equal(insert.mock.callCount(), 0);
+  });
+});

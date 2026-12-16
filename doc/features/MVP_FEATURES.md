@@ -115,3 +115,32 @@ Au MVP, le nœud IA tourne avec la seule implémentation déterministe ; l'impl�
 | **Total** | **8 critères** | |
 
 Une feature n'est comptée dans le total livré que quand **tous** ses critères sont observables ([FEATURE_SELECTION.md §7](FEATURE_SELECTION.md#7-règles-de-gestion-de-la-sélection)). Au MVP, ces 8 critères constituent le **progrès observable** sur les trois features engagées.
+
+## 7. Difficulté constatée
+
+Pour chaque feature, l'effort constaté est comparé à sa catégorie (1, 2 ou 3), tests et documentation compris. L'effort prévu en story points vient de [FEATURE.md](FEATURE.md).
+
+| Feature | Cat. | Responsable | Effort prévu (points) | Avancement constaté | Effort comparé à la catégorie |
+|---|---|---|---|---|---|
+| ENG-ADR | 1 | Soha | 9 | 2 ADR écrits ([ADR-001](../architecture/decisions/ADR-001-drizzle-persistence.md), [ADR-002](../architecture/decisions/ADR-002-decomposition-en-conteneurs.md)) ; il en faut au moins 3, dont un sur le moteur de workflow | **Conforme** |
+| AI-NODE | 3 | Eric | 26 | Commencée hors du dépôt ; rien encore dans le code | **Plus difficile que prévu** |
+| SYS-BACKUP | 2 | Hilal | 18 | Commencée hors du dépôt ; rien encore dans le code | **Conforme** |
+| SEC-CRYPTO | 2 | Florent | 24 | Pas commencée | Pas encore mesurable |
+| ENG-RETRY | 2 | Ana | 21 | Pas commencée | Pas encore mesurable |
+| AI-EVAL | 2 | Soha | 14 | Pas commencée ; exige AI-NODE | Pas encore mesurable |
+
+### Pourquoi AI-NODE est plus difficile que prévu
+
+| Cause | Détail |
+|---|---|
+| **Le moteur n'est pas prêt** | Le nœud IA doit participer à un workflow et à ses références (critères c1 et c8). Or l'enregistrement d'un workflow (#119), sa validation (#120) et le moteur d'exécution (#128) ne sont pas encore livrés : le nœud ne peut pas encore être branché ni démontré |
+| **Abstraction et déterminisme** | Concevoir l'abstraction du fournisseur de modèle et une implémentation déterministe reproductible (critère c3) demande plus de temps que prévu |
+
+### Conséquences
+
+- **AI-NODE porte 3 des 6 points engagés au MVP.** Sans elle, il ne reste que 3 points (ENG-ADR et SYS-BACKUP), sous le seuil de 4 ([section 4](#4-plan-de-secours)).
+- **La revue de risque prévue à la fin du Sprint 2 (X-2) est dépassée** : ce relevé en tient lieu.
+- **Le secours prévu est fragile.** SEC-CRYPTO n'est pas commencée et dépend du stockage des jetons OAuth (C4, C5), lui aussi pas encore livré. La limite notée en section 4 s'applique : si AI-NODE et le stockage OAuth sont en retard en même temps, le secours ne suffit pas.
+- **Suites à décider :** prévenir le local manager ([#147](https://github.com/eric-faure-dunand/AREA/issues/147)) tant que la sélection peut encore changer, puis décider de garder ou de modifier la sélection ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)).
+- **AI-EVAL dépend d'AI-NODE** : son retard suit celui d'AI-NODE.
+

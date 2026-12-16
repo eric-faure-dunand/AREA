@@ -128,6 +128,15 @@ transformation.
 ne correspond pas. Un hash invalide ou un échec de la bibliothèque
 déclenche une erreur générique sans données sensibles.
 
+## Inscription locale
+
+`AuthService.register` reçoit le DTO validé, hache le mot de passe, crée
+un compte non confirmé et renvoie uniquement son identifiant et son email.
+Les contraintes PostgreSQL tranchent les inscriptions concurrentes.
+Une violation d'unicité sur `uq_users_email` ou `uq_users_username` est
+traduite en `EMAIL_TAKEN` ou `USERNAME_TAKEN`. Les autres échecs renvoient
+`INTERNAL_ERROR` sans transmettre les détails de Drizzle ou de PostgreSQL.
+
 ## Organisation
 
 ```text

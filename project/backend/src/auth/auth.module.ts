@@ -2,6 +2,7 @@ import { Module, OnModuleInit } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { INVALID_REQUEST } from "../common/validation/apiValidation.pipe";
 import { DatabaseModule } from "../database/database.module";
+import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { PasswordModule } from "./password/password.module";
@@ -10,8 +11,8 @@ import { PasswordModule } from "./password/password.module";
 @Module({
   imports: [DatabaseModule, PasswordModule],
   controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService],
+  providers: [AuthService, AccountConfirmationService],
+  exports: [AuthService, AccountConfirmationService],
 })
 export class AuthModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

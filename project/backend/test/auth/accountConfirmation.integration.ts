@@ -1,0 +1,299 @@
+// Vérifie le cycle des jetons sur un PostgreSQL temporaire.
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import { setTimeout } from "node:timers/promises";
+import { HttpException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Test, TestingModule } from "@nestjs/testing";
+import { eq, sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
+import { accountConfirmationTokens, users } from "../../db/schema";
+import { AccountConfirmationService } from "../../src/auth/accountConfirmation.service";
+import { AuthModule } from "../../src/auth/auth.module";
+import { DatabaseService } from "../../src/database/database.service";
+
+function assertTokenError(error: unknown, code: string, status = 400): void {
+  assert.ok(error instanceof HttpException);
+  assert.equal(error.getStatus(), status);
+  const body = error.getResponse();
+  assert.ok(typeof body === "object" && body !== null && "code" in body);
+  assert.equal(body.code, code);
+  assert.equal(error.cause, undefined);
+}
+
+describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
+  let moduleRef: TestingModule;
+  let database: DatabaseService;
+  let service: AccountConfirmationService;
+  let observerPool: Pool;
+
+  before(async () => {
+    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
+    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
+    const url = new URL("postgresql://area_test@localhost:5432/postgres");
+    url.searchParams.set("host", socket);
+    const adminPool = new Pool({ connectionString: url.href });
+    try {
+      await adminPool.query("CREATE DATABASE confirmation_lifecycle_test");
+      await adminPool.query(
+        "ALTER DATABASE confirmation_lifecycle_test SET search_path TO public, pg_catalog",
+      );
+    } finally {
+      await adminPool.end();
+    }
+
+    url.pathname = "/confirmation_lifecycle_test";
+    observerPool = new Pool({ connectionString: url.href });
+    moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+      .overrideProvider(ConfigService)
+      .useValue(new ConfigService({ DATABASE_URL: url.href }))
+      .compile();
+    database = moduleRef.get(DatabaseService);
+    service = moduleRef.get(AccountConfirmationService);
+    await migrate(database.db, { migrationsFolder: "db/migrations" });
+  });
+
+  after(async () => {
+    await moduleRef?.close();
+    await observerPool?.end();
+  });
+
+  async function createAccount(
+    username: string,
+    overrides: Pick<typeof users.$inferInsert, "confirmed" | "passwordHash"> = {},
+  ): Promise<string> {
+    const [account] = await database.db
+      .insert(users)
+      .values({
+        username,
+        email: `${username}@example.test`,
+        passwordHash: "hash-factice",
+        updatedAt: new Date("2000-01-01T00:00:00.000Z"),
+        ...overrides,
+      })
+      .returning({ id: users.id });
+    return account.id;
+  }
+
+  async function tokensFor(userId: string) {
+    return database.db.select().from(accountConfirmationTokens)
+      .where(eq(accountConfirmationTokens.userId, userId));
+  }
+
+  async function accountFor(userId: string) {
+    const [account] = await database.db.select().from(users).where(eq(users.id, userId));
+    assert.ok(account);
+    return account;
+  }
+
+  async function issue(userId: string): Promise<string> {
+    const token = await service.issue(userId);
+    assert.ok(token);
+    return token;
+  }
+
+  async function expectTokenError(token: string, code: string): Promise<void> {
+    await assert.rejects(service.confirm(token), (error: unknown) => {
+      assertTokenError(error, code);
+      return true;
+    });
+  }
+
+  it("persiste seulement l'empreinte d'un jeton valable 24 heures", async () => {
+    const userId = await createAccount("emission");
+    const token = await issue(userId);
+    const rows = await tokensFor(userId);
+    assert.equal(rows.length, 1);
+    const [row] = rows;
+    assert.equal(row.tokenHash, createHash("sha256").update(token).digest("hex"));
+    assert.equal(row.expiresAt.getTime() - row.createdAt.getTime(), 86_400_000);
+    assert.equal(JSON.stringify(row).includes(token), false);
+  });
+
+  it("n'émet rien pour les comptes inexistants, confirmés ou sans mot de passe", async () => {
+    const confirmedId = await createAccount("deja-confirme", { confirmed: true });
+    const oidcId = await createAccount("sans-mot-de-passe", { passwordHash: null });
+    for (const userId of [confirmedId, oidcId, "00000000-0000-0000-0000-000000000000"]) {
+      assert.equal(await service.issue(userId), null);
+      assert.deepEqual(await tokensFor(userId), []);
+    }
+  });
+
+  it("confirme le compte, actualise sa date et refuse le rejeu", async () => {
+    const userId = await createAccount("confirmation");
+    const before = await accountFor(userId);
+    const token = await issue(userId);
+    await service.confirm(token);
+    const after = await accountFor(userId);
+    assert.equal(after.confirmed, true);
+    assert.ok(after.updatedAt > before.updatedAt);
+    assert.deepEqual(await tokensFor(userId), []);
+    await expectTokenError(token, "TOKEN_INVALID");
+    await expectTokenError("jeton-inconnu-factice", "TOKEN_INVALID");
+  });
+
+  it("refuse un jeton expiré et conserve son empreinte", async () => {
+    const userId = await createAccount("expiration");
+    const token = await issue(userId);
+    await database.db.update(accountConfirmationTokens)
+      .set({ expiresAt: new Date("2000-01-01T00:00:00.000Z") })
+      .where(eq(accountConfirmationTokens.userId, userId));
+    const before = await tokensFor(userId);
+    await expectTokenError(token, "TOKEN_EXPIRED");
+    assert.deepEqual(await tokensFor(userId), before);
+    assert.equal((await accountFor(userId)).confirmed, false);
+  });
+
+  it("refuse le jeton à l'instant exact de son expiration", async () => {
+    const userId = await createAccount("limite-expiration");
+    const token = await issue(userId);
+    await database.db.update(accountConfirmationTokens)
+      .set({ expiresAt: new Date("2030-01-02T03:04:05.678Z") })
+      .where(eq(accountConfirmationTokens.userId, userId));
+    // Horloge contrôlée uniquement dans la base de cette suite.
+    await database.db.execute(sql`
+      CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz
+      LANGUAGE sql VOLATILE
+      AS $$ SELECT TIMESTAMPTZ '2030-01-02 03:04:05.678+00' $$
+    `);
+    try {
+      await expectTokenError(token, "TOKEN_EXPIRED");
+      assert.equal((await accountFor(userId)).confirmed, false);
+    } finally {
+      await database.db.execute(sql`DROP FUNCTION public.clock_timestamp()`);
+    }
+  });
+
+  it("remplace le jeton et invalide le précédent", async () => {
+    const userId = await createAccount("remplacement");
+    const first = await issue(userId);
+    const second = await issue(userId);
+    assert.notEqual(first, second);
+    await expectTokenError(first, "TOKEN_INVALID");
+    await service.confirm(second);
+    assert.deepEqual(await tokensFor(userId), []);
+  });
+
+  it("n'accepte qu'une des deux confirmations concurrentes", async () => {
+    const userId = await createAccount("confirmation-concurrente");
+    const token = await issue(userId);
+    const outcomes = await Promise.allSettled([
+      service.confirm(token),
+      service.confirm(token),
+    ]);
+    assert.equal(outcomes.filter(({ status }) => status === "fulfilled").length, 1);
+    const rejected = outcomes.find(({ status }) => status === "rejected");
+    assert.ok(rejected?.status === "rejected");
+    assertTokenError(rejected.reason, "TOKEN_INVALID");
+    assert.equal((await accountFor(userId)).confirmed, true);
+    assert.deepEqual(await tokensFor(userId), []);
+  });
+
+  it("ne conserve qu'une empreinte après deux remplacements concurrents", async () => {
+    const userId = await createAccount("remplacement-concurrent");
+    const initial = await issue(userId);
+    const tokens = await Promise.all([issue(userId), issue(userId)]);
+    const [row, ...extra] = await tokensFor(userId);
+    assert.deepEqual(extra, []);
+    const active = tokens.filter(
+      (token) => createHash("sha256").update(token).digest("hex") === row.tokenHash,
+    );
+    assert.equal(active.length, 1);
+    const replaced = tokens.find((token) => token !== active[0]);
+    assert.ok(replaced);
+    await expectTokenError(initial, "TOKEN_INVALID");
+    await expectTokenError(replaced, "TOKEN_INVALID");
+  });
+
+  it("sérialise la confirmation concurrente avec un remplacement", async () => {
+    const userId = await createAccount("confirmation-et-remplacement");
+    const token = await issue(userId);
+    const [confirmation, replacement] = await Promise.allSettled([
+      service.confirm(token),
+      service.issue(userId),
+    ]);
+    assert.equal(replacement.status, "fulfilled");
+    if (confirmation.status === "fulfilled") {
+      assert.equal(replacement.value, null);
+    } else {
+      assertTokenError(confirmation.reason, "TOKEN_INVALID");
+      assert.ok(replacement.value);
+      assert.equal((await accountFor(userId)).confirmed, false);
+      await service.confirm(replacement.value);
+    }
+    assert.equal((await accountFor(userId)).confirmed, true);
+    assert.deepEqual(await tokensFor(userId), []);
+  });
+
+  it("relit l'expiration après avoir attendu le verrou du compte", async () => {
+    const userId = await createAccount("expiration-apres-verrou");
+    const token = await issue(userId);
+    const locker = await observerPool.connect();
+    let confirmation: Promise<void> | undefined;
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+      confirmation = expectTokenError(token, "TOKEN_EXPIRED");
+      void confirmation.catch(() => undefined);
+      // Attend le blocage observé par PostgreSQL avant de rendre le jeton expiré.
+      const deadline = Date.now() + 5_000;
+      while (true) {
+        const { rows: [state] } = await locker.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_locks
+             WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+           ) AS blocked`,
+        );
+        if (state.blocked) {
+          break;
+        }
+        assert.ok(Date.now() < deadline, "La confirmation n'attend pas le verrou");
+        await setTimeout(10);
+      }
+      await locker.query(
+        "UPDATE account_confirmation_tokens SET expires_at = clock_timestamp() WHERE user_id = $1",
+        [userId],
+      );
+      await locker.query("COMMIT");
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+      await confirmation;
+    }
+    assert.equal((await accountFor(userId)).confirmed, false);
+    assert.equal((await tokensFor(userId)).length, 1);
+  });
+
+  it("annule les changements si la suppression du jeton échoue", async () => {
+    const userId = await createAccount("annulation");
+    const token = await issue(userId);
+    const accountBefore = await accountFor(userId);
+    const tokensBefore = await tokensFor(userId);
+    await database.db.execute(sql`
+      CREATE FUNCTION reject_confirmation_delete() RETURNS trigger
+      LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'échec PostgreSQL factice'; END; $$
+    `);
+    await database.db.execute(sql`
+      CREATE TRIGGER reject_confirmation_delete
+      BEFORE DELETE ON account_confirmation_tokens
+      FOR EACH ROW EXECUTE FUNCTION reject_confirmation_delete()
+    `);
+    try {
+      await assert.rejects(service.confirm(token), (error: unknown) => {
+        assertTokenError(error, "INTERNAL_ERROR", 500);
+        return true;
+      });
+      assert.deepEqual(await accountFor(userId), accountBefore);
+      assert.deepEqual(await tokensFor(userId), tokensBefore);
+    } finally {
+      await database.db.execute(sql`
+        DROP TRIGGER reject_confirmation_delete ON account_confirmation_tokens
+      `);
+      await database.db.execute(sql`DROP FUNCTION reject_confirmation_delete()`);
+    }
+  });
+});

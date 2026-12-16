@@ -1,0 +1,135 @@
+import { createHash, randomBytes } from "node:crypto";
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+} from "@nestjs/common";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { accountConfirmationTokens, users } from "../../db/schema";
+import { DatabaseService } from "../database/database.service";
+
+const TOKEN_BYTES = 32;
+const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1_000;
+const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+@Injectable()
+export class AccountConfirmationService {
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  /** Émet ou remplace le jeton d'un compte local non confirmé. */
+  async issue(userId: string): Promise<string | null> {
+    try {
+      return await this.databaseService.db.transaction(async (transaction) => {
+        const [account] = await transaction
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.id, userId),
+              eq(users.confirmed, false),
+              isNotNull(users.passwordHash),
+            ),
+          )
+          .for("update");
+        if (!account) {
+          return null;
+        }
+
+        const token = randomBytes(TOKEN_BYTES).toString("base64url");
+        const tokenHash = hashToken(token);
+        const {
+          rows: [{ issuedAtMs }],
+        } = await transaction.execute<{ issuedAtMs: number }>(sql`
+          SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)
+            ::double precision AS "issuedAtMs"
+        `);
+        const createdAt = new Date(issuedAtMs);
+        const expiresAt = new Date(issuedAtMs + TOKEN_LIFETIME_MS);
+        const confirmation = { tokenHash, createdAt, expiresAt };
+
+        await transaction
+          .insert(accountConfirmationTokens)
+          .values({ userId, ...confirmation })
+          .onConflictDoUpdate({
+            target: accountConfirmationTokens.userId,
+            set: confirmation,
+          });
+        return token;
+      });
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+  }
+
+  async confirm(token: string): Promise<void> {
+    let outcome: "TOKEN_INVALID" | "TOKEN_EXPIRED" | undefined;
+    try {
+      outcome = await this.databaseService.db.transaction(
+        async (transaction) => {
+          const tokenHash = hashToken(token);
+          const [candidate] = await transaction
+            .select({ userId: accountConfirmationTokens.userId })
+            .from(accountConfirmationTokens)
+            .where(eq(accountConfirmationTokens.tokenHash, tokenHash));
+          if (!candidate) {
+            return "TOKEN_INVALID";
+          }
+
+          const { userId } = candidate;
+          const [account] = await transaction
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              and(
+                eq(users.id, userId),
+                eq(users.confirmed, false),
+                isNotNull(users.passwordHash),
+              ),
+            )
+            .for("update");
+          if (!account) {
+            return "TOKEN_INVALID";
+          }
+
+          // L'émission peut avoir remplacé le jeton pendant l'attente du verrou.
+          const match = and(
+            eq(accountConfirmationTokens.userId, userId),
+            eq(accountConfirmationTokens.tokenHash, tokenHash),
+          );
+          const [confirmation] = await transaction
+            .select({
+              expired: sql<boolean>`${accountConfirmationTokens.expiresAt} <= clock_timestamp()`,
+            })
+            .from(accountConfirmationTokens)
+            .where(match);
+          if (!confirmation) {
+            return "TOKEN_INVALID";
+          }
+          if (confirmation.expired) {
+            return "TOKEN_EXPIRED";
+          }
+
+          await transaction
+            .update(users)
+            .set({ confirmed: true, updatedAt: sql`clock_timestamp()` })
+            .where(eq(users.id, userId));
+          await transaction.delete(accountConfirmationTokens).where(match);
+          return undefined;
+        },
+      );
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+
+    if (outcome) {
+      throw new BadRequestException({
+        code: outcome,
+        message: outcome === "TOKEN_EXPIRED" ? "Token expired" : "Token invalid",
+      });
+    }
+  }
+}

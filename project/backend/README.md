@@ -78,6 +78,10 @@ du serveur, fermé à l'arrêt de NestJS.
   délai d'acquisition maximal de cinq secondes. Les modules métier traitent
   ces erreurs avant de produire une réponse HTTP.
 
+Dans Docker Compose, le service `migrate` (étape `migrate` du
+[Dockerfile](Dockerfile)) applique les migrations avant le démarrage du
+serveur, qui reçoit `DATABASE_URL` : voir [project/database](../database/README.md).
+
 ### Tests d'intégration PostgreSQL
 
 Depuis `project/backend`, après `npm ci`, lancer la suite avec un

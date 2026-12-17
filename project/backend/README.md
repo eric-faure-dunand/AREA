@@ -17,13 +17,13 @@ docker run --rm -p 3000:3000 area-backend
 curl localhost:3000/health
 ```
 
-| Élément | Valeur |
-|---|---|
-| Image de base | `node:22-alpine` (image officielle) |
-| Construction | En deux étapes : compilation TypeScript, puis image d'exécution avec les seules dépendances de production |
-| Utilisateur | `node` (non-root) |
-| Port | `3000` par défaut, remplacé par la variable d'environnement `PORT` |
-| Arrêt | `docker stop` arrête le serveur proprement (SIGTERM géré, code de sortie 0) |
+| Élément       | Valeur                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------- |
+| Image de base | `node:22-alpine` (image officielle)                                                                       |
+| Construction  | En deux étapes : compilation TypeScript, puis image d'exécution avec les seules dépendances de production |
+| Utilisateur   | `node` (non-root)                                                                                         |
+| Port          | `3000` par défaut, remplacé par la variable d'environnement `PORT`                                        |
+| Arrêt         | `docker stop` arrête le serveur proprement (SIGTERM géré, code de sortie 0)                               |
 
 Aucun secret n'est copié dans l'image : la configuration passe par les variables d'environnement au lancement.
 
@@ -31,15 +31,20 @@ Aucun secret n'est copié dans l'image : la configuration passe par les variable
 
 Avec Node.js 22 et npm, depuis `project/backend` :
 
-| Action | Commande |
-|---|---|
-| Installer les dépendances | `npm ci` |
-| Compiler | `npm run build` |
-| Lancer le serveur | `npm start` (après `npm run build`) |
-| Lancer les tests unitaires et fonctionnels | `npm test` |
-| Tester le conteneur (Docker et curl requis) | `./test/testContainer.sh` |
+| Action                                      | Commande                            |
+| ------------------------------------------- | ----------------------------------- |
+| Installer les dépendances                   | `npm ci`                            |
+| Compiler                                    | `npm run build`                     |
+| Lancer le serveur                           | `npm start` (après `npm run build`) |
+| Lancer les tests unitaires et fonctionnels  | `npm test`                          |
+| Vérifier le code (ESLint)                   | `npm run lint`                      |
+| Vérifier le formatage (Prettier)            | `npm run format:check`              |
+| Formater le code                            | `npm run format`                    |
+| Tester le conteneur (Docker et curl requis) | `./test/testContainer.sh`           |
 
 `npm test` compile le projet et lance les fichiers `test/**/*.spec.ts` avec le lanceur de tests intégré à Node.js (`node:test`). Jest ne peut pas charger NestJS 12 sur Node.js 22 ([BACKEND_POC.md](../../doc/Backend/selection/BACKEND_POC.md)).
+
+`npm run lint` applique les règles de [CODING_STANDARDS.md](../../doc/quality/CODING_STANDARDS.md). Elles sont écrites une seule fois dans [`../eslintTeamRules.mjs`](../eslintTeamRules.mjs), et [`eslint.config.mjs`](eslint.config.mjs) y ajoute les réglages propres à NestJS et aux tests. Une erreur fait échouer la commande ; un avertissement (taille, CC-2) est seulement signalé.
 
 `test/testContainer.sh` construit l'image et lance le conteneur. Il vérifie ensuite que `GET /health` répond, que le processus ne tourne pas sous root et que `docker stop` arrête le serveur proprement. Le port publié sur l'hôte se change avec `HOST_PORT` (3000 par défaut).
 
@@ -143,7 +148,7 @@ curl -i http://127.0.0.1:3000/api/auth/register \
 Exemple de corps de réponse HTTP 201 :
 
 ```json
-{"id":"c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c","email":"alice@example.test"}
+{ "id": "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c", "email": "alice@example.test" }
 ```
 
 Le DTO retire les espaces externes de l'email et du nom d'utilisateur.
@@ -151,12 +156,12 @@ L'email est mis en minuscules ; le nom d'utilisateur conserve sa casse.
 Le mot de passe est transmis tel quel au hachage. Le compte reste non
 confirmé. La confirmation par email sera implémentée dans U5.
 
-| HTTP | Code | Cas |
-|---|---|---|
-| 400 | `VALIDATION_ERROR` | Le corps reçu ne respecte pas le DTO |
-| 409 | `EMAIL_TAKEN` | L'email normalisé est déjà utilisé |
-| 409 | `USERNAME_TAKEN` | Le nom d'utilisateur est déjà utilisé |
-| 500 | `INTERNAL_ERROR` | Échec technique du hachage ou de la persistance |
+| HTTP | Code               | Cas                                             |
+| ---- | ------------------ | ----------------------------------------------- |
+| 400  | `VALIDATION_ERROR` | Le corps reçu ne respecte pas le DTO            |
+| 409  | `EMAIL_TAKEN`      | L'email normalisé est déjà utilisé              |
+| 409  | `USERNAME_TAKEN`   | Le nom d'utilisateur est déjà utilisé           |
+| 500  | `INTERNAL_ERROR`   | Échec technique du hachage ou de la persistance |
 
 PostgreSQL tranche les inscriptions concurrentes via ses contraintes
 d'unicité. Sur cette route, les erreurs de syntaxe JSON reçoivent aussi

@@ -26,8 +26,8 @@ describe("WorkflowDefinition", () => {
     const definition = mvpWorkflow();
     assert.equal(definition.trigger.type, "trigger");
     assert.equal(definition.condition?.type, "condition");
-    assert.equal(definition.condition?.onTrue.length, 1);
-    assert.equal(definition.condition?.onFalse.length, 1);
+    assert.equal(definition.condition.onTrue.length, 1);
+    assert.equal(definition.condition.onFalse.length, 1);
     assert.equal(countReactions(definition), 2);
   });
 

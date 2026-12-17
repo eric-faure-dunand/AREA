@@ -15,7 +15,7 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
   const port = resolveListenPort(app.get(ConfigService).get<string>("PORT"));
   await app.listen(port, LISTEN_HOST);
-  logger.log(`Server listening on port ${port}`);
+  logger.log(`Server listening on port ${String(port)}`);
 }
 
 bootstrap().catch((error: unknown) => {

@@ -5,7 +5,7 @@ import { isStringRecord } from "../../../src/workflows/dto/isStringRecord";
 
 describe("isStringRecord", () => {
   it("accepte un objet dont toutes les valeurs sont du texte", () => {
-    const withoutPrototype: Record<string, string> = Object.create(null);
+    const withoutPrototype = Object.create(null) as Record<string, string>;
     withoutPrototype.text = "bonjour";
     for (const value of [
       {},

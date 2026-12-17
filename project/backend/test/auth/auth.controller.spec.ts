@@ -6,6 +6,7 @@ import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { DrizzleQueryError } from "drizzle-orm";
 import request from "supertest";
+import type { App } from "supertest/types";
 import { AppModule } from "../../src/app.module";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { DatabaseService } from "../../src/database/database.service";
@@ -25,8 +26,8 @@ const VALIDATION_ERROR = {
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 describe("POST /api/auth/register", () => {
-  let app: INestApplication;
-  const hash = mock.fn(async (_password: string) => HASH);
+  let app: INestApplication<App>;
+  const hash = mock.fn<PasswordService["hash"]>(() => Promise.resolve(HASH));
   const insert = mock.fn(() => {
     throw new DrizzleQueryError(
       "INSERT INTO users ...",
@@ -47,6 +48,7 @@ describe("POST /api/auth/register", () => {
   });
 
   after(async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- app reste indéfini si before échoue avant de le créer.
     await app?.close();
   });
 
@@ -132,14 +134,17 @@ describe("POST /api/auth/register", () => {
       .type("application/json")
       .send('{"factice":')
       .expect(400)
-      .expect(({ body }) => assert.equal(body.code, undefined));
+      .expect((response) => {
+        const body = response.body as { code?: unknown };
+        assert.equal(body.code, undefined);
+      });
     await server.post("/api/auth/inconnue").send(INPUT).expect(404);
   });
 
   it("masque un échec du hachage et ne tente aucune insertion", async () => {
-    hash.mock.mockImplementationOnce(async () => {
-      throw new Error(INPUT.password);
-    });
+    hash.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error(INPUT.password)),
+    );
 
     await request(app.getHttpServer())
       .post(REGISTER_PATH)

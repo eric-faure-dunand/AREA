@@ -9,10 +9,11 @@ export function resolveListenPort(rawPort: string | undefined): number {
     return DEFAULT_PORT;
   }
   const port = Number(rawPort);
-  const isValidPort = /^\d+$/.test(rawPort) && port >= MIN_PORT && port <= MAX_PORT;
+  const isValidPort =
+    /^\d+$/.test(rawPort) && port >= MIN_PORT && port <= MAX_PORT;
   if (!isValidPort) {
     throw new Error(
-      `Invalid PORT "${rawPort}": expected an integer between ${MIN_PORT} and ${MAX_PORT}`,
+      `Invalid PORT "${rawPort}": expected an integer between ${String(MIN_PORT)} and ${String(MAX_PORT)}`,
     );
   }
   return port;

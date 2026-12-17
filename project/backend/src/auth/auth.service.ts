@@ -29,7 +29,7 @@ export class AuthService {
       });
 
     try {
-      const [user] = await this.databaseService.db
+      const rows = await this.databaseService.db
         .insert(users)
         .values({
           email: input.email,
@@ -39,6 +39,7 @@ export class AuthService {
           confirmed: false,
         })
         .returning({ id: users.id, email: users.email });
+      const user = rows.at(0);
       if (user) {
         return user;
       }

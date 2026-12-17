@@ -1,3 +1,5 @@
+# Les mots de passe de la base viennent de .env (copie de .env.example) :
+# aucun secret n'est commité (CODING_STANDARDS.md SEC-1).
 name: area
 
 services:
@@ -6,6 +8,18 @@ services:
       context: project/backend
     ports:
       - "8080:3000"
+    environment:
+      DATABASE_URL: postgresql://area_server:${DB_SERVER_PASSWORD:?copier .env.example en .env et définir DB_SERVER_PASSWORD}@db:5432/area
+    # Le serveur démarre sur une base prête et migrée. À l'arrêt, Compose suit
+    # l'ordre inverse : le serveur s'arrête avant la base.
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - default
+      - database
 
   client_mobile:
     build:
@@ -28,6 +42,33 @@ services:
       client_mobile:
         condition: service_completed_successfully
 
+  # Applique les migrations Drizzle avec le superutilisateur, puis s'arrête.
+  migrate:
+    build:
+      context: project/backend
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_ADMIN_PASSWORD:?copier .env.example en .env et définir DB_ADMIN_PASSWORD}@db:5432/area
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+
+  db:
+    build:
+      context: project/database
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?copier .env.example en .env et définir DB_ADMIN_PASSWORD}
+      DB_SERVER_PASSWORD: ${DB_SERVER_PASSWORD:?copier .env.example en .env et définir DB_SERVER_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    # Aucun port publié : la base n'est joignable que par le réseau interne.
+    networks:
+      - database
+    # Laisse à PostgreSQL le temps d'écrire son point de contrôle avant SIGKILL.
+    stop_grace_period: 30s
+
   mailpit:
     image: axllent/mailpit:v1.35.1
     profiles: ["dev"]
@@ -37,3 +78,10 @@ services:
 
 volumes:
   apk:
+  db_data:
+
+networks:
+  # Réseau sans accès à l'hôte ni à Internet : seuls le serveur, les
+  # migrations et la base y sont reliés (PERSISTANCE_SELECTION.md, critère S1).
+  database:
+    internal: true

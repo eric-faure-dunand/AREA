@@ -67,9 +67,9 @@ describe("PasswordService", () => {
 
   it("masque les détails d'un échec technique du hachage", async (context) => {
     const password = "mot-de-passe-factice";
-    context.mock.method(argon2, "hash", async () => {
-      throw new Error(`Détail natif : ${password}`);
-    });
+    context.mock.method(argon2, "hash", () =>
+      Promise.reject(new Error(`Détail natif : ${password}`)),
+    );
 
     await assert.rejects(service.hash(password), (error: unknown) => {
       assert.ok(error instanceof Error);

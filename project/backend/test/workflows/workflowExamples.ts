@@ -135,10 +135,10 @@ export function areaWorkflow(): WorkflowDefinition {
 
 /** Chaîne linéaire de `reactionCount` réactions, sans condition. */
 export function chainWorkflow(reactionCount: number): WorkflowDefinition {
-  const reactions = Array.from({ length: reactionCount }, (_, index) =>
+  const reactions = Array.from({ length: reactionCount }, (unused, index) =>
     discordMessage(
-      `node_${index + 1}`,
-      `Étape ${index + 1} : {{ trigger.title }}`,
+      `node_${String(index + 1)}`,
+      `Étape ${String(index + 1)} : {{ trigger.title }}`,
     ),
   );
   return {

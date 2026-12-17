@@ -13,12 +13,14 @@ import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { DatabaseService } from "../../src/database/database.service";
 
-const INPUT: RegisterDto = {
+// Le service reçoit une instance de RegisterDto, comme celle que produit le pipe
+// de validation.
+const INPUT = Object.assign(new RegisterDto(), {
   email: "alice@example.test",
   username: "AliceDev",
   password: "  Mot de Passe É🔐  ",
   locale: "fr",
-};
+});
 const HASH = "hash-factice";
 const REGISTERED_USER = { id: "uuid-factice", email: INPUT.email };
 
@@ -47,10 +49,16 @@ async function expectError(
 describe("AuthService.register", () => {
   let moduleRef: TestingModule;
   let service: AuthService;
-  const hash = mock.fn(async (_password: string) => HASH);
-  const returning = mock.fn(async (_columns: unknown) => [REGISTERED_USER]);
-  const values = mock.fn((_user: typeof users.$inferInsert) => ({ returning }));
-  const insert = mock.fn((_table: typeof users) => ({ values }));
+  const hash = mock.fn<PasswordService["hash"]>(() => Promise.resolve(HASH));
+  const returning = mock.fn<
+    (columns: unknown) => Promise<(typeof REGISTERED_USER)[]>
+  >(() => Promise.resolve([REGISTERED_USER]));
+  const values = mock.fn<
+    (user: typeof users.$inferInsert) => { returning: typeof returning }
+  >(() => ({ returning }));
+  const insert = mock.fn<(table: typeof users) => { values: typeof values }>(
+    () => ({ values }),
+  );
 
   beforeEach(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
@@ -70,10 +78,12 @@ describe("AuthService.register", () => {
   });
 
   it("injecte les services, persiste le compte non confirmé et projette id et email", async () => {
-    const result = await service.register({
-      ...INPUT,
-      ...{ confirmed: true, passwordHash: "hash-injecté-factice" },
-    });
+    const result = await service.register(
+      Object.assign(new RegisterDto(), INPUT, {
+        confirmed: true,
+        passwordHash: "hash-injecté-factice",
+      }),
+    );
 
     assert.deepEqual(
       hash.mock.calls.map((call) => call.arguments),
@@ -100,9 +110,9 @@ describe("AuthService.register", () => {
       ["uq_users_email", "EMAIL_TAKEN", "Email already taken"],
       ["uq_users_username", "USERNAME_TAKEN", "Username already taken"],
     ]) {
-      returning.mock.mockImplementationOnce(async () => {
-        throw databaseError("23505", constraint);
-      });
+      returning.mock.mockImplementationOnce(() =>
+        Promise.reject(databaseError("23505", constraint)),
+      );
       await expectError(service.register(INPUT), 409, code, message);
     }
   });
@@ -113,9 +123,7 @@ describe("AuthService.register", () => {
       databaseError("08006", "uq_users_email"),
       new Error("postgresql://test:secret-factice@localhost/db"),
     ]) {
-      returning.mock.mockImplementationOnce(async () => {
-        throw error;
-      });
+      returning.mock.mockImplementationOnce(() => Promise.reject(error));
       await expectError(
         service.register(INPUT),
         500,
@@ -126,9 +134,9 @@ describe("AuthService.register", () => {
   });
 
   it("masque une erreur du hachage et ne tente aucune insertion", async () => {
-    hash.mock.mockImplementationOnce(async () => {
-      throw new Error(INPUT.password);
-    });
+    hash.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error(INPUT.password)),
+    );
     await expectError(
       service.register(INPUT),
       500,

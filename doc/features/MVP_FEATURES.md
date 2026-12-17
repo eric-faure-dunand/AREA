@@ -115,3 +115,75 @@ Au MVP, le nœud IA tourne avec la seule implémentation déterministe ; l'impl�
 | **Total** | **8 critères** | |
 
 Une feature n'est comptée dans le total livré que quand **tous** ses critères sont observables ([FEATURE_SELECTION.md §7](FEATURE_SELECTION.md#7-règles-de-gestion-de-la-sélection)). Au MVP, ces 8 critères constituent le **progrès observable** sur les trois features engagées.
+
+## 7. Difficulté constatée
+
+Pour chaque feature, l'effort constaté est comparé à sa catégorie (1, 2 ou 3), tests et documentation compris. L'effort prévu en story points vient de [FEATURE.md](FEATURE.md).
+
+| Feature | Cat. | Responsable | Effort prévu (points) | Avancement constaté | Effort comparé à la catégorie |
+|---|---|---|---|---|---|
+| ENG-ADR | 1 | Soha | 9 | 2 ADR écrits ([ADR-001](../architecture/decisions/ADR-001-drizzle-persistence.md), [ADR-002](../architecture/decisions/ADR-002-decomposition-en-conteneurs.md)) ; il en faut au moins 3, dont un sur le moteur de workflow | **Conforme** |
+| AI-NODE | 3 | Eric | 26 | Commencée hors du dépôt ; rien encore dans le code | **Plus difficile que prévu** |
+| SYS-BACKUP | 2 | Hilal | 18 | Commencée hors du dépôt ; rien encore dans le code | **Conforme** |
+| SEC-CRYPTO | 2 | Florent | 24 | Pas commencée | Pas encore mesurable |
+| ENG-RETRY | 2 | Ana | 21 | Pas commencée | Pas encore mesurable |
+| AI-EVAL | 2 | Soha | 14 | Pas commencée ; exige AI-NODE | Pas encore mesurable |
+
+### Pourquoi AI-NODE est plus difficile que prévu
+
+| Cause | Détail |
+|---|---|
+| **Le moteur n'est pas prêt** | Le nœud IA doit participer à un workflow et à ses références (critères c1 et c8). Or l'enregistrement d'un workflow (#119), sa validation (#120) et le moteur d'exécution (#128) ne sont pas encore livrés : le nœud ne peut pas encore être branché ni démontré |
+| **Abstraction et déterminisme** | Concevoir l'abstraction du fournisseur de modèle et une implémentation déterministe reproductible (critère c3) demande plus de temps que prévu |
+
+### Conséquences
+
+- **AI-NODE porte 3 des 6 points engagés au MVP.** Sans elle, il ne reste que 3 points (ENG-ADR et SYS-BACKUP), sous le seuil de 4 ([section 4](#4-plan-de-secours)).
+- **La revue de risque prévue à la fin du Sprint 2 (X-2) est dépassée** : ce relevé en tient lieu.
+- **Le secours prévu est fragile.** SEC-CRYPTO n'est pas commencée et dépend du stockage des jetons OAuth (C4, C5), lui aussi pas encore livré. La limite notée en section 4 s'applique : si AI-NODE et le stockage OAuth sont en retard en même temps, le secours ne suffit pas.
+- **Suites :** le local manager a été prévenu le 16/12/2026 et conseille de garder la sélection ([section 8](#8-information-du-local-manager), [#147](https://github.com/eric-faure-dunand/AREA/issues/147)). La décision de garder ou de modifier la sélection reste à prendre ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)).
+- **AI-EVAL dépend d'AI-NODE** : son retard suit celui d'AI-NODE.
+
+## 8. Information du local manager
+
+Le sujet demande de prévenir le local manager **au plus tôt** quand une feature s'avère beaucoup plus difficile, tant que la sélection peut encore changer, et d'en reparler dans le post-mortem ([#147](https://github.com/eric-faure-dunand/AREA/issues/147)).
+
+### 8.1 Ce qui lui a été dit
+
+Le **mercredi 16/12/2026**, à l'oral lors du suivi, Soha a présenté le relevé de la [section 7](#7-difficulté-constatée) :
+
+- **AI-NODE est plus difficile que prévu** : le moteur de workflow dont elle dépend n'est pas livré ([#119](https://github.com/eric-faure-dunand/AREA/issues/119), [#120](https://github.com/eric-faure-dunand/AREA/issues/120), [#128](https://github.com/eric-faure-dunand/AREA/issues/128)), et l'abstraction du fournisseur avec une implémentation déterministe demande plus de temps que prévu ;
+- AI-NODE porte **3 des 6 points** engagés au MVP : sans elle, la sélection passe sous le seuil de 4 points ;
+- le secours prévu (SEC-CRYPTO) est **fragile**, car il n'est pas commencé et dépend lui aussi d'un module en retard (stockage des jetons OAuth) ;
+- les autres features sont conformes ou pas encore mesurables.
+
+### 8.2 Pourquoi maintenant
+
+La sélection ne se révise qu'**une seule fois, au Milestone 2** ([FEATURE_SELECTION.md §7](FEATURE_SELECTION.md#7-règles-de-gestion-de-la-sélection)). Prévenir maintenant laisse le temps de décider ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)) et, si besoin, de changer de feature avant ce point. La revue de risque prévue à la fin du Sprint 2 (X-2) n'a pas eu lieu : l'alerte arrive plus tard qu'elle n'aurait dû, mais avant que la sélection ne soit figée.
+
+### 8.3 Réponse
+
+**Garder la sélection** : continuer AI-NODE, et la redécider au Milestone 2 si le retard persiste. Cette réponse sert d'entrée à [#148](https://github.com/eric-faure-dunand/AREA/issues/148).
+
+### 8.4 Journal
+
+| Date | Sujet | Canal | Réponse | Noté par |
+|---|---|---|---|---|
+| 16/12/2026 | AI-NODE plus difficile que prévu ; secours fragile | Oral, suivi | Garder la sélection ; redécider au Milestone 2 si le retard persiste | Soha |
+
+### 8.5 À reprendre dans le post-mortem
+
+Points à développer dans le post-mortem ([#294](https://github.com/eric-faure-dunand/AREA/issues/294)) :
+
+| Question | Éléments |
+|---|---|
+| Qu'est-ce qui a rendu AI-NODE plus difficile ? | Dépendance à un moteur de workflow livré plus tard que prévu ; abstraction du fournisseur et déterminisme sous-estimés lors de l'estimation (26 points) |
+| L'alerte est-elle arrivée à temps ? | Oui pour changer la sélection, mais tard : la revue de risque X-2 a été sautée, la difficulté a été mesurée au Sprint 3 |
+| La réponse a-t-elle tenu ? | À compléter au Milestone 2 : AI-NODE livrée, réduite ou remplacée, et pourquoi |
+| Que ferions-nous autrement ? | À compléter : par exemple ne pas sélectionner une feature dont le prérequis n'est pas encore livré, ou tenir la revue de risque à la date prévue |
+
+### 8.6 Limites
+
+- L'échange est **oral** : la seule trace est ce journal. Une confirmation écrite du local manager serait plus solide.
+- La réponse est un **avis**, pas la décision de l'équipe : celle-ci est prise dans [#148](https://github.com/eric-faure-dunand/AREA/issues/148).
+

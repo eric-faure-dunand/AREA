@@ -9,6 +9,7 @@ import { count, eq, or } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import request from "supertest";
+import type { App } from "supertest/types";
 import { externalIdentities, users } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
@@ -21,6 +22,9 @@ const PASSWORD = "  Mot de Passe É🔐  ";
 const REGISTER_PATH = "/api/auth/register";
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+/** Champs d'une inscription, en objet simple : corps HTTP ou base d'un DTO. */
+type RegistrationFields = Pick<RegisterDto, keyof RegisterDto>;
+
 function assertConflict(error: unknown, code: string): void {
   assert.ok(error instanceof HttpException);
   assert.equal(error.getStatus(), 409);
@@ -32,7 +36,7 @@ function assertConflict(error: unknown, code: string): void {
 
 describe("Inscription locale sur PostgreSQL", () => {
   let moduleRef: TestingModule;
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let auth: AuthService;
   let database: DatabaseService;
   let passwords: PasswordService;
@@ -63,17 +67,14 @@ describe("Inscription locale sur PostgreSQL", () => {
   });
 
   after(async () => {
-    if (app) {
-      await app.close();
-    } else {
-      await moduleRef?.close();
-    }
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- before peut échouer avant de créer l'application, voire le module.
+    await (app ?? moduleRef)?.close();
   });
 
   function registration(
     username: string,
     locale: RegisterDto["locale"] = "fr",
-  ): RegisterDto {
+  ): RegistrationFields {
     return {
       username,
       email: `${username.toLowerCase()}@example.test`,
@@ -82,10 +83,15 @@ describe("Inscription locale sur PostgreSQL", () => {
     };
   }
 
+  /** Appelle le service avec une instance, comme le fait le pipe de validation. */
+  function register(fields: RegistrationFields): Promise<RegisteredUserDto> {
+    return auth.register(Object.assign(new RegisterDto(), fields));
+  }
+
   it("crée un compte non confirmé avec un hash Argon2id vérifiable et la locale choisie", async () => {
     for (const locale of ["fr", "en"] as const) {
       const input = registration(`Local-${locale}`, locale);
-      const account = await auth.register(input);
+      const account = await register(input);
       assert.deepEqual(account, { id: account.id, email: input.email });
 
       const [stored] = await database.db
@@ -113,7 +119,7 @@ describe("Inscription locale sur PostgreSQL", () => {
 
   it("refuse les doublons réels et conserve le compte initial", async () => {
     const input = registration("Initial");
-    const { id } = await auth.register(input);
+    const { id } = await register(input);
     const initial = await database.db
       .select()
       .from(users)
@@ -125,7 +131,7 @@ describe("Inscription locale sur PostgreSQL", () => {
       [reusedEmail, "EMAIL_TAKEN"],
       [reusedUsername, "USERNAME_TAKEN"],
     ] as const) {
-      await assert.rejects(auth.register(duplicate), (error: unknown) => {
+      await assert.rejects(register(duplicate), (error: unknown) => {
         assertConflict(error, code);
         return true;
       });
@@ -154,8 +160,8 @@ describe("Inscription locale sur PostgreSQL", () => {
       ...registration("casesensitive"),
       email: "other-case@example.test",
     };
-    await auth.register(first);
-    await auth.register(second);
+    await register(first);
+    await register(second);
 
     const accounts = await database.db
       .select({ username: users.username })
@@ -168,13 +174,13 @@ describe("Inscription locale sur PostgreSQL", () => {
   });
 
   async function registerConcurrently(
-    first: RegisterDto,
-    second: RegisterDto,
+    first: RegistrationFields,
+    second: RegistrationFields,
     code: string,
   ): Promise<void> {
     const results = await Promise.allSettled([
-      auth.register(first),
-      auth.register(second),
+      register(first),
+      register(second),
     ]);
     const successes = results.filter(
       (result): result is PromiseFulfilledResult<RegisteredUserDto> =>
@@ -220,7 +226,7 @@ describe("Inscription locale sur PostgreSQL", () => {
     for (const locale of ["fr", "en"] as const) {
       const username = `Http-${locale}`;
       const email = `http-${locale}@example.test`;
-      const { body } = await request(app.getHttpServer())
+      const response = await request(app.getHttpServer())
         .post(REGISTER_PATH)
         .send({
           email: `  ${email.toUpperCase()}  `,
@@ -229,6 +235,7 @@ describe("Inscription locale sur PostgreSQL", () => {
           locale,
         })
         .expect(201);
+      const body = response.body as RegisteredUserDto;
       assert.equal(typeof body.id, "string");
       assert.match(body.id, UUID);
       assert.deepEqual(body, { id: body.id, email });
@@ -252,7 +259,8 @@ describe("Inscription locale sur PostgreSQL", () => {
   it("ne crée aucun compte HTTP supplémentaire après un doublon ou une entrée invalide", async () => {
     const input = registration("HttpInitial");
     const server = request(app.getHttpServer());
-    const { body } = await server.post(REGISTER_PATH).send(input).expect(201);
+    const created = await server.post(REGISTER_PATH).send(input).expect(201);
+    const body = created.body as RegisteredUserDto;
     const [initial] = await database.db
       .select()
       .from(users)

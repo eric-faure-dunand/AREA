@@ -136,7 +136,7 @@ Les branches, le format des commits (`add`, `change`, `remove`) et le nombre de 
 | Outil | Rôle | Réglage |
 |---|---|---|
 | **Prettier** | Formatage (FMT-1 à FMT-3) | Réglages par défaut, aucun fichier de configuration de style |
-| **ESLint** | Règles de code | Configuration partagée par les trois projets, plus les règles propres à chacun |
+| **ESLint** | Règles de code | Configuration partagée par les trois projets, plus les règles propres à chacun. Les règles communes sont dans [`project/eslintTeamRules.mjs`](../../project/eslintTeamRules.mjs) (utilisé par le serveur) |
 | `typescript-eslint` | Règles TypeScript | Configuration `strict` et `stylistic` |
 | `eslint-config-prettier` | Évite les conflits entre ESLint et Prettier | — |
 | Plugins React (web, mobile) | `react`, `react-hooks`, `jsx-a11y` (web) | Règles recommandées |
@@ -157,7 +157,7 @@ Correspondance entre les règles du document et celles d'ESLint :
 
 **Règle de blocage :** une **erreur** de lint ou de formatage fait échouer la CI et **bloque le merge** ([CI.md](CI.md)). Un **avertissement** n'est pas bloquant : il est signalé et le relecteur décide s'il est acceptable.
 
-La mise en place du linter dans chaque projet est suivie dans [#157](https://github.com/eric-faure-dunand/AREA/issues/157) (web), [#158](https://github.com/eric-faure-dunand/AREA/issues/158) (mobile) et l'issue équivalente côté serveur.
+La mise en place du linter dans chaque projet est suivie dans [#157](https://github.com/eric-faure-dunand/AREA/issues/157) (web), [#158](https://github.com/eric-faure-dunand/AREA/issues/158) (mobile) et [#156](https://github.com/eric-faure-dunand/AREA/issues/156) (serveur).
 
 ## 8. Relecture
 

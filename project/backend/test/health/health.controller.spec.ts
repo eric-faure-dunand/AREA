@@ -4,10 +4,11 @@ import { after, before, describe, it } from "node:test";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
+import type { App } from "supertest/types";
 import { AppModule } from "../../src/app.module";
 
 describe("/health", () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
 
   before(async () => {
     const moduleRef = await Test.createTestingModule({

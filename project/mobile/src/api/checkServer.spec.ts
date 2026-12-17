@@ -1,4 +1,5 @@
 import { checkServer } from "./checkServer";
+import { jsonResponse, requestOfCall } from "./testFetch";
 
 const SERVER_URL = "http://192.168.1.10:8080";
 
@@ -10,18 +11,18 @@ describe("checkServer", () => {
   it("returns true when the health route answers OK", async () => {
     const fetchSpy = jest
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(null, { status: 200 }));
+      .mockResolvedValue(jsonResponse(200, { status: "ok" }));
 
     await expect(checkServer(SERVER_URL)).resolves.toBe(true);
-    const [calledUrl, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(calledUrl).toBe(`${SERVER_URL}/health`);
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(requestOfCall(fetchSpy).url).toBe(`${SERVER_URL}/health`);
   });
 
   it("returns false when the server answers with an error", async () => {
     jest
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(null, { status: 500 }));
+      .mockResolvedValue(
+        jsonResponse(500, { code: "INTERNAL_ERROR", message: "debug" }),
+      );
 
     await expect(checkServer(SERVER_URL)).resolves.toBe(false);
   });

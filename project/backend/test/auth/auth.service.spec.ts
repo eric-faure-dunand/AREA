@@ -157,7 +157,16 @@ describe("AuthService.register", () => {
     assert.deepEqual(send.mock.calls[0].arguments, [storedUser.email, TOKEN]);
   });
 
-  for (const failure of ["issue", "missing", "send"] as const) {
+  it("n'envoie rien et ne journalise pas d'avertissement si aucun jeton n'est émis", async (context) => {
+    const warn = context.mock.method(Logger.prototype, "warn", () => undefined);
+    issue.mock.mockImplementationOnce(() => Promise.resolve(null));
+
+    assert.deepEqual(await service.register(INPUT), REGISTERED_USER);
+    assert.equal(send.mock.callCount(), 0);
+    assert.equal(warn.mock.callCount(), 0);
+  });
+
+  for (const failure of ["issue", "send"] as const) {
     it(`préserve le succès et journalise un avertissement générique (${failure})`, async (context) => {
       const warn = context.mock.method(
         Logger.prototype,
@@ -167,8 +176,6 @@ describe("AuthService.register", () => {
       const error = new Error(`${TOKEN} ${INPUT.email} ${INPUT.password}`);
       if (failure === "issue") {
         issue.mock.mockImplementationOnce(() => Promise.reject(error));
-      } else if (failure === "missing") {
-        issue.mock.mockImplementationOnce(() => Promise.resolve(null));
       } else {
         send.mock.mockImplementationOnce(() => Promise.reject(error));
       }

@@ -4,12 +4,13 @@ import {
   Injectable,
   InternalServerErrorException,
 } from "@nestjs/common";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, SQL } from "drizzle-orm";
 import { accountConfirmationTokens, users } from "../../db/schema";
 import { DatabaseService } from "../database/database.service";
 
 const TOKEN_BYTES = 32;
 const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1_000;
+const RESEND_DELAY_SECONDS = 60;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 function hashToken(token: string): string {
@@ -20,8 +21,22 @@ function hashToken(token: string): string {
 export class AccountConfirmationService {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /** Émet ou remplace le jeton d'un compte local non confirmé. */
-  async issue(userId: string): Promise<string | null> {
+  /** Émet le premier jeton d'un compte local non confirmé. */
+  issue(userId: string): Promise<string | null> {
+    return this.issueToken(userId);
+  }
+
+  /** Renouvelle le jeton si le compte est éligible et le délai écoulé. */
+  resend(userId: string): Promise<string | null> {
+    const delayElapsed = sql`${accountConfirmationTokens.createdAt}
+      + ${RESEND_DELAY_SECONDS}::integer * interval '1 second' <= excluded.created_at`;
+    return this.issueToken(userId, delayElapsed);
+  }
+
+  private async issueToken(
+    userId: string,
+    replacementCondition?: SQL,
+  ): Promise<string | null> {
     try {
       return await this.databaseService.db.transaction(async (transaction) => {
         const accounts = await transaction
@@ -51,14 +66,19 @@ export class AccountConfirmationService {
         const expiresAt = new Date(issuedAtMs + TOKEN_LIFETIME_MS);
         const confirmation = { tokenHash, createdAt, expiresAt };
 
-        await transaction
+        const insertion = transaction
           .insert(accountConfirmationTokens)
-          .values({ userId, ...confirmation })
-          .onConflictDoUpdate({
-            target: accountConfirmationTokens.userId,
-            set: confirmation,
-          });
-        return token;
+          .values({ userId, ...confirmation });
+        const target = accountConfirmationTokens.userId;
+        const query = replacementCondition
+          ? insertion.onConflictDoUpdate({
+              target,
+              set: confirmation,
+              setWhere: replacementCondition,
+            })
+          : insertion.onConflictDoNothing({ target });
+        const rows = await query.returning({ userId: target });
+        return rows.length === 0 ? null : token;
       });
     } catch {
       throw new InternalServerErrorException(INTERNAL_ERROR);

@@ -238,6 +238,19 @@ Un jeton inconnu ou déjà utilisé renvoie `400 TOKEN_INVALID`, et un jeton
 expiré renvoie `400 TOKEN_EXPIRED`. Un échec technique renvoie
 `500 INTERNAL_ERROR` sans détail interne.
 
+Le service de renvoi s’applique aux comptes locaux non confirmés disposant
+d’un hash de mot de passe. Sous le verrou du compte, il utilise l’heure
+PostgreSQL et la date de création du jeton pour attendre au moins
+60 secondes entre deux émissions. En l’absence de jeton, il peut émettre
+immédiatement. Une demande prématurée conserve le jeton actif. Un
+renouvellement invalide l’ancien lien et conserve uniquement l’empreinte
+du nouveau jeton, valable 24 heures.
+
+L’émission initiale conserve un jeton déjà créé par un renvoi concurrent.
+Si la confirmation obtient le verrou en premier, un renvoi ultérieur ne
+peut plus émettre de jeton. L’accès HTTP au renvoi et son envoi SMTP
+seront raccordés au lot 4C2.
+
 `npm test` vérifie le DTO et la route HTTP. `sh test/db/testPostgres.sh`
 vérifie la confirmation et la consommation du jeton sur PostgreSQL 16 isolé,
 y compris lorsque deux requêtes arrivent en parallèle.

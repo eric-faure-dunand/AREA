@@ -45,12 +45,13 @@ export class AuthService {
       const token = await this.accountConfirmationService.issue(user.id);
       if (token !== null) {
         await this.accountConfirmationEmailService.send(user.email, token);
-        return;
       }
     } catch {
       // L'inscription a déjà été persistée. Le renvoi permettra de reprendre.
+      this.logger.warn(
+        "Impossible d’envoyer la confirmation après inscription.",
+      );
     }
-    this.logger.warn("Impossible d’envoyer la confirmation après inscription.");
   }
 
   private async insertAccount(

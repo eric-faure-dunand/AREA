@@ -110,6 +110,13 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     return token;
   }
 
+  async function ageToken(userId: string): Promise<void> {
+    await database.db
+      .update(accountConfirmationTokens)
+      .set({ createdAt: sql`clock_timestamp() - interval '61 seconds'` })
+      .where(eq(accountConfirmationTokens.userId, userId));
+  }
+
   function postConfirmation(token: string) {
     assert.ok(app);
     return request(app.getHttpServer())
@@ -193,6 +200,7 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
       "00000000-0000-0000-0000-000000000000",
     ]) {
       assert.equal(await service.issue(userId), null);
+      assert.equal(await service.resend(userId), null);
       assert.deepEqual(await tokensFor(userId), []);
     }
   });
@@ -244,14 +252,67 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     }
   });
 
-  it("remplace le jeton et invalide le précédent", async () => {
+  it("préserve le jeton à 59,999 secondes et le renouvelle à 60 secondes", async () => {
     const userId = await createAccount("remplacement");
     const first = await issue(userId);
-    const second = await issue(userId);
-    assert.notEqual(first, second);
-    await expectTokenError(first, "TOKEN_INVALID");
-    await service.confirm(second);
-    assert.deepEqual(await tokensFor(userId), []);
+    const clock = new Date("2030-01-02T03:04:05.678Z");
+    // Horloge contrôlée uniquement dans la base de cette suite.
+    await database.db.execute(sql`
+      CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz
+      LANGUAGE sql VOLATILE
+      AS $$ SELECT TIMESTAMPTZ '2030-01-02 03:04:05.678+00' $$
+    `);
+    try {
+      await database.db
+        .update(accountConfirmationTokens)
+        .set({ createdAt: new Date(clock.getTime() - 59_999) })
+        .where(eq(accountConfirmationTokens.userId, userId));
+      const before = await tokensFor(userId);
+      assert.equal(await service.resend(userId), null);
+      assert.deepEqual(await tokensFor(userId), before);
+
+      await database.db
+        .update(accountConfirmationTokens)
+        .set({ createdAt: new Date(clock.getTime() - 60_000) })
+        .where(eq(accountConfirmationTokens.userId, userId));
+      const second = await service.resend(userId);
+      assert.ok(second);
+      assert.notEqual(first, second);
+      const [row] = await tokensFor(userId);
+      assert.equal(
+        row.tokenHash,
+        createHash("sha256").update(second).digest("hex"),
+      );
+      assert.deepEqual(row.createdAt, clock);
+      assert.equal(row.expiresAt.getTime() - clock.getTime(), 86_400_000);
+      await expectTokenError(first, "TOKEN_INVALID");
+      await service.confirm(second);
+      assert.deepEqual(await tokensFor(userId), []);
+    } finally {
+      await database.db.execute(sql`DROP FUNCTION public.clock_timestamp()`);
+    }
+  });
+
+  it("renvoie un jeton sans émission précédente et le préserve lors de l'émission initiale", async () => {
+    const userId = await createAccount("renvoi-sans-jeton");
+    const token = await service.resend(userId);
+    assert.ok(token);
+    const before = await tokensFor(userId);
+    assert.equal(before.length, 1);
+    assert.equal(await service.issue(userId), null);
+    assert.deepEqual(await tokensFor(userId), before);
+    await service.confirm(token);
+  });
+
+  it("ne produit qu'un lien utilisable si l'émission initiale et le renvoi sont concurrents", async () => {
+    const userId = await createAccount("emission-et-renvoi");
+    const outcomes = await Promise.all([
+      service.issue(userId),
+      service.resend(userId),
+    ]);
+    const tokens = outcomes.filter((token) => token !== null);
+    assert.equal(tokens.length, 1);
+    await service.confirm(tokens[0]);
   });
 
   it("n'accepte qu'une des deux confirmations concurrentes", async () => {
@@ -272,29 +333,28 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     assert.deepEqual(await tokensFor(userId), []);
   });
 
-  it("ne conserve qu'une empreinte après deux remplacements concurrents", async () => {
+  it("n'accepte qu'un des deux renvois concurrents", async () => {
     const userId = await createAccount("remplacement-concurrent");
     const initial = await issue(userId);
-    const tokens = await Promise.all([issue(userId), issue(userId)]);
-    const [row, ...extra] = await tokensFor(userId);
-    assert.deepEqual(extra, []);
-    const active = tokens.filter(
-      (token) =>
-        createHash("sha256").update(token).digest("hex") === row.tokenHash,
-    );
-    assert.equal(active.length, 1);
-    const replaced = tokens.find((token) => token !== active[0]);
-    assert.ok(replaced);
+    await ageToken(userId);
+    const results = await Promise.all([
+      service.resend(userId),
+      service.resend(userId),
+    ]);
+    const tokens = results.filter((token) => token !== null);
+    assert.equal(tokens.length, 1);
+    assert.equal((await tokensFor(userId)).length, 1);
     await expectTokenError(initial, "TOKEN_INVALID");
-    await expectTokenError(replaced, "TOKEN_INVALID");
+    await service.confirm(tokens[0]);
   });
 
   it("sérialise la confirmation concurrente avec un remplacement", async () => {
     const userId = await createAccount("confirmation-et-remplacement");
     const token = await issue(userId);
+    await ageToken(userId);
     const [confirmation, replacement] = await Promise.allSettled([
       service.confirm(token),
-      service.issue(userId),
+      service.resend(userId),
     ]);
     assert.equal(replacement.status, "fulfilled");
     if (confirmation.status === "fulfilled") {

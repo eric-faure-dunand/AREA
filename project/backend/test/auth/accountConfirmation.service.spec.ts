@@ -15,19 +15,24 @@ const DATABASE_TIME = new Date("2030-01-02T03:04:05.678Z");
 
 describe("AccountConfirmationService", () => {
   it("émet des jetons distincts et ne transmet à Drizzle que leur empreinte", async () => {
-    const onConflictDoUpdate = mock.fn(async (_options: unknown) => undefined);
-    const values = mock.fn(
-      (_row: typeof accountConfirmationTokens.$inferInsert) => ({
-        onConflictDoUpdate,
-      }),
+    const onConflictDoUpdate = mock.fn<(options: unknown) => Promise<void>>(
+      () => Promise.resolve(),
     );
+    const values = mock.fn<
+      (row: typeof accountConfirmationTokens.$inferInsert) => {
+        onConflictDoUpdate: typeof onConflictDoUpdate;
+      }
+    >(() => ({
+      onConflictDoUpdate,
+    }));
     const transaction = {
       select: () => ({
         from: () => ({
-          where: () => ({ for: async () => [{ id: USER_ID }] }),
+          where: () => ({ for: () => Promise.resolve([{ id: USER_ID }]) }),
         }),
       }),
-      execute: async () => ({ rows: [{ issuedAtMs: DATABASE_TIME.getTime() }] }),
+      execute: () =>
+        Promise.resolve({ rows: [{ issuedAtMs: DATABASE_TIME.getTime() }] }),
       insert: () => ({ values }),
     };
     const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })

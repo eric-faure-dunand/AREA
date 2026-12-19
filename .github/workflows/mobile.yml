@@ -1,16 +1,19 @@
 name: Mobile client
 
 # Vérifications du client mobile (M2) : elles ne tournent que si la
-# contribution touche le client mobile ou cette CI.
+# contribution touche le client mobile, la description OpenAPI du serveur dont
+# il génère ses types (M4), ou cette CI.
 on:
   pull_request:
     paths:
       - "project/mobile/**"
+      - "project/backend/openapi.yaml"
       - ".github/workflows/mobile.yml"
   push:
     branches: [dev, prod]
     paths:
       - "project/mobile/**"
+      - "project/backend/openapi.yaml"
       - ".github/workflows/mobile.yml"
 
 jobs:
@@ -29,6 +32,9 @@ jobs:
           cache-dependency-path: project/mobile/package-lock.json
 
       - run: npm ci
+      # Les types commités doivent correspondre à l'OpenAPI du serveur : un
+      # changement du contrat non répercuté fait échouer la PR (M4).
+      - run: npm run api:check
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

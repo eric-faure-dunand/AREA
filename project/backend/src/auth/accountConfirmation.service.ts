@@ -24,7 +24,7 @@ export class AccountConfirmationService {
   async issue(userId: string): Promise<string | null> {
     try {
       return await this.databaseService.db.transaction(async (transaction) => {
-        const [account] = await transaction
+        const accounts = await transaction
           .select({ id: users.id })
           .from(users)
           .where(
@@ -35,7 +35,7 @@ export class AccountConfirmationService {
             ),
           )
           .for("update");
-        if (!account) {
+        if (accounts.length === 0) {
           return null;
         }
 
@@ -71,16 +71,17 @@ export class AccountConfirmationService {
       outcome = await this.databaseService.db.transaction(
         async (transaction) => {
           const tokenHash = hashToken(token);
-          const [candidate] = await transaction
+          const candidates = await transaction
             .select({ userId: accountConfirmationTokens.userId })
             .from(accountConfirmationTokens)
             .where(eq(accountConfirmationTokens.tokenHash, tokenHash));
+          const candidate = candidates.at(0);
           if (!candidate) {
             return "TOKEN_INVALID";
           }
 
           const { userId } = candidate;
-          const [account] = await transaction
+          const accounts = await transaction
             .select({ id: users.id })
             .from(users)
             .where(
@@ -91,7 +92,7 @@ export class AccountConfirmationService {
               ),
             )
             .for("update");
-          if (!account) {
+          if (accounts.length === 0) {
             return "TOKEN_INVALID";
           }
 
@@ -100,12 +101,13 @@ export class AccountConfirmationService {
             eq(accountConfirmationTokens.userId, userId),
             eq(accountConfirmationTokens.tokenHash, tokenHash),
           );
-          const [confirmation] = await transaction
+          const confirmations = await transaction
             .select({
               expired: sql<boolean>`${accountConfirmationTokens.expiresAt} <= clock_timestamp()`,
             })
             .from(accountConfirmationTokens)
             .where(match);
+          const confirmation = confirmations.at(0);
           if (!confirmation) {
             return "TOKEN_INVALID";
           }
@@ -128,7 +130,8 @@ export class AccountConfirmationService {
     if (outcome) {
       throw new BadRequestException({
         code: outcome,
-        message: outcome === "TOKEN_EXPIRED" ? "Token expired" : "Token invalid",
+        message:
+          outcome === "TOKEN_EXPIRED" ? "Token expired" : "Token invalid",
       });
     }
   }

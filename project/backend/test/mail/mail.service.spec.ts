@@ -2,10 +2,12 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it, mock, TestContext } from "node:test";
+import { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import nodemailer = require("nodemailer");
 import request from "supertest";
+import type { App } from "supertest/types";
 import { AppModule } from "../../src/app.module";
 import { MailModule } from "../../src/mail/mail.module";
 import { MailService } from "../../src/mail/mail.service";
@@ -33,12 +35,9 @@ async function createMailModule(config: Record<string, string>) {
 }
 
 function mockTransport(context: TestContext) {
-  const sendMail = mock.fn(
-    async (_message: unknown): Promise<{ accepted: string[]; rejected: string[] }> => ({
-      accepted: [MESSAGE.to],
-      rejected: [],
-    }),
-  );
+  const sendMail = mock.fn<
+    (message: unknown) => Promise<{ accepted: string[]; rejected: string[] }>
+  >(() => Promise.resolve({ accepted: [MESSAGE.to], rejected: [] }));
   const close = mock.fn();
   const create = context.mock.method(nodemailer, "createTransport", () => ({
     sendMail,
@@ -74,10 +73,19 @@ describe("MailService", () => {
         disableFileAccess: true,
         disableUrlAccess: true,
       });
-      assert.deepEqual(sendMail.mock.calls.map((call) => call.arguments), [
-        [{ from: LOCAL_CONFIG.MAIL_FROM, ...MESSAGE }],
-        [{ from: LOCAL_CONFIG.MAIL_FROM, ...MESSAGE, subject: "Autre sujet" }],
-      ]);
+      assert.deepEqual(
+        sendMail.mock.calls.map((call) => call.arguments),
+        [
+          [{ from: LOCAL_CONFIG.MAIL_FROM, ...MESSAGE }],
+          [
+            {
+              from: LOCAL_CONFIG.MAIL_FROM,
+              ...MESSAGE,
+              subject: "Autre sujet",
+            },
+          ],
+        ],
+      );
     } finally {
       await moduleRef.close();
     }
@@ -86,25 +94,25 @@ describe("MailService", () => {
 
   it("accepte un relais authentifié avec TLS direct ou STARTTLS obligatoire", async (context) => {
     const { create } = mockTransport(context);
-    for (const secure of [true, false]) {
+    for (const isSecure of [true, false]) {
       const moduleRef = await createMailModule({
         ...LOCAL_CONFIG,
         NODE_ENV: "production",
         SMTP_HOST: "smtp.example.test",
-        SMTP_PORT: secure ? "465" : "587",
-        SMTP_SECURE: String(secure),
-        SMTP_REQUIRE_TLS: String(!secure),
+        SMTP_PORT: isSecure ? "465" : "587",
+        SMTP_SECURE: String(isSecure),
+        SMTP_REQUIRE_TLS: String(!isSecure),
         SMTP_USER: "smtp-user",
         SMTP_PASSWORD: "mot-de-passe-factice",
       });
       try {
         await moduleRef.get(MailService).sendText(MESSAGE);
         const [options] = create.mock.calls.at(-1)?.arguments ?? [];
-        assert.ok(typeof options === "object" && options !== null);
+        assert.ok(typeof options === "object");
         assert.deepEqual(options, {
           ...options,
-          secure,
-          requireTLS: !secure,
+          secure: isSecure,
+          requireTLS: !isSecure,
           auth: { user: "smtp-user", pass: "mot-de-passe-factice" },
           tls: { rejectUnauthorized: true },
         });
@@ -128,7 +136,11 @@ describe("MailService", () => {
       { ...LOCAL_CONFIG, SMTP_USER: "smtp-user" },
       { ...LOCAL_CONFIG, NODE_ENV: "production" },
       { ...LOCAL_CONFIG, NODE_ENV: "production", SMTP_REQUIRE_TLS: "true" },
-      { ...LOCAL_CONFIG, SMTP_USER: "smtp-user", SMTP_PASSWORD: "secret-factice" },
+      {
+        ...LOCAL_CONFIG,
+        SMTP_USER: "smtp-user",
+        SMTP_PASSWORD: "secret-factice",
+      },
     ]) {
       const moduleRef = await createMailModule(config);
       try {
@@ -147,8 +159,10 @@ describe("MailService", () => {
     const moduleRef = await createMailModule(LOCAL_CONFIG);
     try {
       const service = moduleRef.get(MailService);
-      sendMail.mock.mockImplementationOnce(async () => {
-        throw new Error(`${MESSAGE.to} ${MESSAGE.text} mot-de-passe-factice`);
+      sendMail.mock.mockImplementationOnce(() => {
+        return Promise.reject(
+          new Error(`${MESSAGE.to} ${MESSAGE.text} mot-de-passe-factice`),
+        );
       });
       await assert.rejects(service.sendText(MESSAGE), (error: unknown) => {
         assert.ok(error instanceof Error);
@@ -172,10 +186,12 @@ describe("MailService", () => {
         ['"Case+tag"@BÜCHER.test', "Case+tag@xn--bcher-kva.test"],
         ["É@xn--bcher-kva.test", "É@bücher.test"],
       ]) {
-        sendMail.mock.mockImplementationOnce(async () => ({
-          accepted: [accepted],
-          rejected: [],
-        }));
+        sendMail.mock.mockImplementationOnce(() =>
+          Promise.resolve({
+            accepted: [accepted],
+            rejected: [],
+          }),
+        );
         await service.sendText({ ...MESSAGE, to });
         assert.deepEqual(sendMail.mock.calls.at(-1)?.arguments, [
           { from: LOCAL_CONFIG.MAIL_FROM, ...MESSAGE, to },
@@ -206,7 +222,9 @@ describe("MailService", () => {
   ]) {
     it(`refuse une réponse SMTP avec ${description}`, async (context) => {
       const { sendMail } = mockTransport(context);
-      sendMail.mock.mockImplementationOnce(async () => ({ accepted, rejected }));
+      sendMail.mock.mockImplementationOnce(() =>
+        Promise.resolve({ accepted, rejected }),
+      );
       const moduleRef = await createMailModule(LOCAL_CONFIG);
       try {
         await assert.rejects(moduleRef.get(MailService).sendText(MESSAGE), {
@@ -245,7 +263,7 @@ describe("MailService", () => {
       .overrideProvider(ConfigService)
       .useValue(configService({}))
       .compile();
-    const app = moduleRef.createNestApplication();
+    const app: INestApplication<App> = moduleRef.createNestApplication();
     try {
       await app.init();
       await request(app.getHttpServer())

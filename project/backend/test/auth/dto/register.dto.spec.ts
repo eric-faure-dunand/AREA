@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
+import type { App } from "supertest/types";
 import { AppModule } from "../../../src/app.module";
 import { RegisterDto } from "../../../src/auth/dto/register.dto";
 import { ApiValidationPipe } from "../../../src/common/validation/apiValidation.pipe";
@@ -86,8 +87,9 @@ describe("RegisterDto via le ValidationPipe", () => {
 
   it("refuse chaque champ manquant, nul ou vide", async () => {
     for (const field of Object.keys(VALID_INPUT)) {
-      const missing: Record<string, unknown> = { ...VALID_INPUT };
-      delete missing[field];
+      const missing = Object.fromEntries(
+        Object.entries(VALID_INPUT).filter(([key]) => key !== field),
+      );
       await expectInvalid(missing);
       await expectInvalid({ ...VALID_INPUT, [field]: null });
       await expectInvalid({ ...VALID_INPUT, [field]: "" });
@@ -96,7 +98,12 @@ describe("RegisterDto via le ValidationPipe", () => {
 
   it("refuse les types incorrects sans conversion implicite", async () => {
     for (const field of Object.keys(VALID_INPUT)) {
-      for (const invalidValue of [123456789012, true, { value: "fr" }, ["fr"]]) {
+      for (const invalidValue of [
+        123456789012,
+        true,
+        { value: "fr" },
+        ["fr"],
+      ]) {
         await expectInvalid({ ...VALID_INPUT, [field]: invalidValue });
       }
     }
@@ -116,12 +123,16 @@ describe("RegisterDto via le ValidationPipe", () => {
 class RegistrationInputTestController {
   @Post()
   validate(@Body() input: RegisterDto): Omit<RegisterDto, "password"> {
-    return { email: input.email, username: input.username, locale: input.locale };
+    return {
+      email: input.email,
+      username: input.username,
+      locale: input.locale,
+    };
   }
 }
 
 describe("Validation HTTP de l'inscription", () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
 
   before(async () => {
     const moduleRef = await Test.createTestingModule({

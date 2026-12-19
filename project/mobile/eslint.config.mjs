@@ -17,6 +17,9 @@ export default tseslint.config(
       "ios/",
       "dist/",
       "coverage/",
+      // Types générés depuis l'OpenAPI du serveur : jamais modifiés à la main
+      // (ARCH-31), donc ni lintés ni formatés.
+      "src/api/schema.d.ts",
     ],
   },
   js.configs.recommended,

@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, ValidationPipe } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  ValidationPipe,
+} from "@nestjs/common";
 
 export const INVALID_REQUEST = {
   code: "VALIDATION_ERROR",

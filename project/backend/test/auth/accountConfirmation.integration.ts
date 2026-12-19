@@ -19,16 +19,16 @@ function assertTokenError(error: unknown, code: string, status = 400): void {
   assert.ok(error instanceof HttpException);
   assert.equal(error.getStatus(), status);
   const body = error.getResponse();
-  assert.ok(typeof body === "object" && body !== null && "code" in body);
+  assert.ok(typeof body === "object" && "code" in body);
   assert.equal(body.code, code);
   assert.equal(error.cause, undefined);
 }
 
 describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
-  let moduleRef: TestingModule;
+  let moduleRef: TestingModule | undefined;
   let database: DatabaseService;
   let service: AccountConfirmationService;
-  let observerPool: Pool;
+  let observerPool: Pool | undefined;
 
   before(async () => {
     const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
@@ -63,7 +63,10 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
 
   async function createAccount(
     username: string,
-    overrides: Pick<typeof users.$inferInsert, "confirmed" | "passwordHash"> = {},
+    overrides: Pick<
+      typeof users.$inferInsert,
+      "confirmed" | "passwordHash"
+    > = {},
   ): Promise<string> {
     const [account] = await database.db
       .insert(users)
@@ -79,12 +82,17 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   }
 
   async function tokensFor(userId: string) {
-    return database.db.select().from(accountConfirmationTokens)
+    return database.db
+      .select()
+      .from(accountConfirmationTokens)
       .where(eq(accountConfirmationTokens.userId, userId));
   }
 
   async function accountFor(userId: string) {
-    const [account] = await database.db.select().from(users).where(eq(users.id, userId));
+    const [account] = await database.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId));
     assert.ok(account);
     return account;
   }
@@ -108,15 +116,26 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     const rows = await tokensFor(userId);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.equal(row.tokenHash, createHash("sha256").update(token).digest("hex"));
+    assert.equal(
+      row.tokenHash,
+      createHash("sha256").update(token).digest("hex"),
+    );
     assert.equal(row.expiresAt.getTime() - row.createdAt.getTime(), 86_400_000);
     assert.equal(JSON.stringify(row).includes(token), false);
   });
 
   it("n'émet rien pour les comptes inexistants, confirmés ou sans mot de passe", async () => {
-    const confirmedId = await createAccount("deja-confirme", { confirmed: true });
-    const oidcId = await createAccount("sans-mot-de-passe", { passwordHash: null });
-    for (const userId of [confirmedId, oidcId, "00000000-0000-0000-0000-000000000000"]) {
+    const confirmedId = await createAccount("deja-confirme", {
+      confirmed: true,
+    });
+    const oidcId = await createAccount("sans-mot-de-passe", {
+      passwordHash: null,
+    });
+    for (const userId of [
+      confirmedId,
+      oidcId,
+      "00000000-0000-0000-0000-000000000000",
+    ]) {
       assert.equal(await service.issue(userId), null);
       assert.deepEqual(await tokensFor(userId), []);
     }
@@ -138,7 +157,8 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   it("refuse un jeton expiré et conserve son empreinte", async () => {
     const userId = await createAccount("expiration");
     const token = await issue(userId);
-    await database.db.update(accountConfirmationTokens)
+    await database.db
+      .update(accountConfirmationTokens)
       .set({ expiresAt: new Date("2000-01-01T00:00:00.000Z") })
       .where(eq(accountConfirmationTokens.userId, userId));
     const before = await tokensFor(userId);
@@ -150,7 +170,8 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   it("refuse le jeton à l'instant exact de son expiration", async () => {
     const userId = await createAccount("limite-expiration");
     const token = await issue(userId);
-    await database.db.update(accountConfirmationTokens)
+    await database.db
+      .update(accountConfirmationTokens)
       .set({ expiresAt: new Date("2030-01-02T03:04:05.678Z") })
       .where(eq(accountConfirmationTokens.userId, userId));
     // Horloge contrôlée uniquement dans la base de cette suite.
@@ -184,7 +205,10 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
       service.confirm(token),
       service.confirm(token),
     ]);
-    assert.equal(outcomes.filter(({ status }) => status === "fulfilled").length, 1);
+    assert.equal(
+      outcomes.filter(({ status }) => status === "fulfilled").length,
+      1,
+    );
     const rejected = outcomes.find(({ status }) => status === "rejected");
     assert.ok(rejected?.status === "rejected");
     assertTokenError(rejected.reason, "TOKEN_INVALID");
@@ -199,7 +223,8 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     const [row, ...extra] = await tokensFor(userId);
     assert.deepEqual(extra, []);
     const active = tokens.filter(
-      (token) => createHash("sha256").update(token).digest("hex") === row.tokenHash,
+      (token) =>
+        createHash("sha256").update(token).digest("hex") === row.tokenHash,
     );
     assert.equal(active.length, 1);
     const replaced = tokens.find((token) => token !== active[0]);
@@ -231,17 +256,22 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   it("relit l'expiration après avoir attendu le verrou du compte", async () => {
     const userId = await createAccount("expiration-apres-verrou");
     const token = await issue(userId);
+    assert.ok(observerPool);
     const locker = await observerPool.connect();
     let confirmation: Promise<void> | undefined;
     try {
       await locker.query("BEGIN");
-      await locker.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+      await locker.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [
+        userId,
+      ]);
       confirmation = expectTokenError(token, "TOKEN_EXPIRED");
       void confirmation.catch(() => undefined);
       // Attend le blocage observé par PostgreSQL avant de rendre le jeton expiré.
       const deadline = Date.now() + 5_000;
-      while (true) {
-        const { rows: [state] } = await locker.query(
+      for (;;) {
+        const {
+          rows: [state],
+        } = await locker.query<{ blocked: boolean }>(
           `SELECT EXISTS (
              SELECT 1 FROM pg_locks
              WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
@@ -250,7 +280,10 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
         if (state.blocked) {
           break;
         }
-        assert.ok(Date.now() < deadline, "La confirmation n'attend pas le verrou");
+        assert.ok(
+          Date.now() < deadline,
+          "La confirmation n'attend pas le verrou",
+        );
         await setTimeout(10);
       }
       await locker.query(
@@ -293,7 +326,9 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
       await database.db.execute(sql`
         DROP TRIGGER reject_confirmation_delete ON account_confirmation_tokens
       `);
-      await database.db.execute(sql`DROP FUNCTION reject_confirmation_delete()`);
+      await database.db.execute(
+        sql`DROP FUNCTION reject_confirmation_delete()`,
+      );
     }
   });
 });

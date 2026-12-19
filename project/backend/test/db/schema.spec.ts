@@ -31,7 +31,9 @@ describe("Schéma Drizzle des comptes", () => {
     assert.equal(users.locale.notNull, false);
     assert.equal(users.locale.hasDefault, false);
     assert.deepEqual(users.locale.enumValues, ["fr", "en"]);
-    assert.ok(checks.some((constraint) => constraint.name === "ck_users_locale"));
+    assert.ok(
+      checks.some((constraint) => constraint.name === "ck_users_locale"),
+    );
   });
 
   it("déclare une clé primaire UUID générée et des horodatages par table", () => {

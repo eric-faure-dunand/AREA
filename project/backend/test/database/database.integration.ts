@@ -8,6 +8,7 @@ import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { sql } from "drizzle-orm";
 import request from "supertest";
+import type { App } from "supertest/types";
 import { AppModule } from "../../src/app.module";
 import { DatabaseModule } from "../../src/database/database.module";
 import { DatabaseService } from "../../src/database/database.service";
@@ -32,7 +33,7 @@ function getTestSocket(): string {
   return socket;
 }
 
-async function createApp(socket: string): Promise<INestApplication> {
+async function createApp(socket: string): Promise<INestApplication<App>> {
   const url = new URL("postgresql://area_test@localhost:5432/postgres");
   url.searchParams.set("host", socket);
   const moduleRef = await Test.createTestingModule({
@@ -60,11 +61,17 @@ describe("DatabaseModule sur PostgreSQL", () => {
     } finally {
       await app.close();
     }
-    await assert.rejects(database.db.execute(sql`SELECT 1`), (error: unknown) => {
-      assert.ok(error instanceof Error && error.cause instanceof Error);
-      assert.match(error.cause.message, /Cannot use a pool after calling end/);
-      return true;
-    });
+    await assert.rejects(
+      database.db.execute(sql`SELECT 1`),
+      (error: unknown) => {
+        assert.ok(error instanceof Error && error.cause instanceof Error);
+        assert.match(
+          error.cause.message,
+          /Cannot use a pool after calling end/,
+        );
+        return true;
+      },
+    );
   });
 
   it("laisse /health répondre quand PostgreSQL est indisponible", async () => {

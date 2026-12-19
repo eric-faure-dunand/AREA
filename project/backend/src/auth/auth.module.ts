@@ -1,5 +1,5 @@
 import { Module, OnModuleInit } from "@nestjs/common";
-import { HttpAdapterHost } from "@nestjs/core";
+import { AbstractHttpAdapter, HttpAdapterHost } from "@nestjs/core";
 import { INVALID_REQUEST } from "../common/validation/apiValidation.pipe";
 import { DatabaseModule } from "../database/database.module";
 import { AccountConfirmationService } from "./accountConfirmation.service";
@@ -18,7 +18,9 @@ export class AuthModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}
 
   onModuleInit(): void {
-    const adapter = this.adapterHost.httpAdapter;
+    // Indéfini quand l'application tourne sans serveur HTTP, malgré son type.
+    const adapter = this.adapterHost.httpAdapter as
+      AbstractHttpAdapter | undefined;
     if (!adapter) {
       return;
     }

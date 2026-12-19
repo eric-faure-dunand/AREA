@@ -16,9 +16,11 @@ flowchart LR
   subgraph Stack["Stack Docker Compose"]
     W["client_web<br/>nginx : build React"]
     S["server<br/>NestJS (monolithe modulaire)<br/>API + hooks"]
-    D[("PostgreSQL")]
+    G["migrate<br/>migrations Drizzle"]
+    D[("db<br/>PostgreSQL 16")]
     M["client_mobile<br/>build de l'APK"]
     V[/"volume apk"/]
+    DV[/"volume db_data"/]
   end
 
   T["Services tiers<br/>NASA, Discord, Google,<br/>GitHub, Instagram, Open-Meteo"]
@@ -26,7 +28,9 @@ flowchart LR
   B -- "HTTP, même origine" --> W
   W -- "relaie /api/ et /about.json" --> S
   P -- "HTTP(S), adresse configurable" --> S
-  S -- "SQL, réseau interne" --> D
+  S -- "SQL, réseau interne,<br/>rôle area_server" --> D
+  G -- "SQL au démarrage,<br/>superutilisateur" --> D
+  D --- DV
   S -- "HTTPS : hooks et REActions" --> T
   M -- "dépose client.apk" --> V
   V -- "lecture seule" --> W
@@ -37,8 +41,9 @@ flowchart LR
 
 | Composant | Technologie | Rôle | État sur `dev` |
 |---|---|---|---|
-| **Serveur** (`server`) | Node.js 22, TypeScript, NestJS | **Toute la logique métier** : comptes et session, connexion aux services (OAuth2), catalogue des services, enregistrement et validation des workflows, moteur d'exécution, hooks. Expose l'API HTTP décrite en [OpenAPI](../../project/backend/openapi.yaml) | Conteneur en place ; route `/health` et modèle de workflow ([workflowDefinition.ts](../../project/backend/src/workflows/workflowDefinition.ts)) codés ; les autres modules sont à livrer |
-| **Persistance** | PostgreSQL 16 ([PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md)) | Comptes, identités, connexions aux services (jetons chiffrés), workflows (définition en JSONB), événements vus, runs et étapes | **À livrer** : pas encore dans `docker-compose.yml` ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) |
+| **Serveur** (`server`) | Node.js 22, TypeScript, NestJS | **Toute la logique métier** : comptes et session, connexion aux services (OAuth2), catalogue des services, enregistrement et validation des workflows, moteur d'exécution, hooks. Expose l'API HTTP décrite en [OpenAPI](../../project/backend/openapi.yaml) | Conteneur en place ; route `/health`, modèle de workflow ([workflowDefinition.ts](../../project/backend/src/workflows/workflowDefinition.ts)), connexion à PostgreSQL ([database.service.ts](../../project/backend/src/database/database.service.ts)) et inscription locale codés ; les autres modules sont à livrer |
+| **Persistance** (`db`) | PostgreSQL 16, image officielle ([PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md), [project/database](../../project/database/README.md)) | Comptes, identités, connexions aux services (jetons chiffrés), workflows (définition en JSONB), événements vus, runs et étapes. Données sur le volume `db_data` | Conteneur en place, sans port publié ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) ; tables des comptes et des identités migrées, les autres sont à livrer |
+| **Migrations** (`migrate`) | Drizzle Kit ([ADR-001](decisions/ADR-001-drizzle-persistence.md)), étape `migrate` du [Dockerfile du serveur](../../project/backend/Dockerfile) | Applique les migrations de [db/migrations](../../project/backend/db/migrations/) avec le superutilisateur, puis s'arrête : le serveur démarre ensuite | En place ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) |
 | **Client web** (`client_web`) | React, Vite, TypeScript, servi par nginx | Parcours complet : compte, services, builder de workflows, liste et activation ; sert aussi l'APK en téléchargement | Conteneur en place ; écrans de compte en cours |
 | **Client mobile** (`client_mobile`) | React Native (Expo), TypeScript | Application Android : compte, liste des workflows, activation, historique. Le service Compose **construit l'APK**, le dépose dans le volume `apk` puis s'arrête | Build de l'APK et premiers écrans en place |
 | **Services tiers** | API externes | Sources des Actions et cibles des REActions | Hors de la stack |
@@ -52,11 +57,23 @@ Les deux clients ne contiennent **aucune logique métier** : ils affichent, sais
 | Navigateur → client web | HTTP sur le port 8081 de l'hôte | Pages du build React |
 | Client web → serveur | nginx relaie `/api/` et `/about.json` vers `server:3000` : une seule origine pour le navigateur, pas de CORS, CSP stricte | [OpenAPI](../../project/backend/openapi.yaml) |
 | Application mobile → serveur | HTTP(S) direct, à l'adresse que l'utilisateur configure dans l'application | Même OpenAPI |
-| Serveur → PostgreSQL | SQL sur le réseau interne de Compose ; la base ne publie aucun port | Schéma et migrations du serveur |
+| Serveur → PostgreSQL | SQL (Drizzle, pilote `pg`) sur le réseau interne `database` de Compose, à l'adresse de `DATABASE_URL`. Rôle `area_server` : lecture et écriture des lignes, aucun droit sur le schéma. La base ne publie aucun port | Schéma Drizzle du serveur ([db/schema.ts](../../project/backend/db/schema.ts)) |
+| `migrate` → PostgreSQL | SQL sur le même réseau, avec le superutilisateur, une fois par démarrage de la stack | Migrations versionnées ([db/migrations](../../project/backend/db/migrations/)) |
 | Serveur → services tiers | HTTPS ; jetons OAuth2 déchiffrés au moment de l'appel, clé NASA en variable d'environnement | API de chaque fournisseur, derrière l'interface commune des connecteurs (ARCH-6) |
 | `client_mobile` → `client_web` | Volume Docker `apk` (lecture seule côté web) | Fichier `client.apk` |
 
 Les clients découvrent les services, Actions et REActions disponibles par **`GET /about.json`** : rien n'est codé en dur dans les clients.
+
+Le réseau `database` est interne : ni l'hôte, ni Internet, ni `client_web` n'y ont accès. Seuls `server`, `migrate` et `db` y sont reliés.
+
+### Démarrage et arrêt de la persistance
+
+| Phase | Ordre | Garantie |
+|---|---|---|
+| Démarrage | `db` devient `healthy` (PostgreSQL accepte les connexions TCP), puis `migrate` applique les migrations et s'arrête avec le code 0, puis `server` démarre | Le serveur ne démarre que sur une base prête et à jour |
+| Arrêt | Ordre inverse : `server` d'abord (NestJS termine les requêtes en cours, puis ferme le pool de connexions), puis `db` (arrêt « fast » de PostgreSQL : point de contrôle écrit) | Codes de sortie 0, aucune connexion coupée par la base, aucune récupération au démarrage suivant |
+
+Ces garanties sont vérifiées par [test/testStack.sh](../../test/testStack.sh).
 
 ### Exécution du workflow du MVP
 
@@ -128,7 +145,7 @@ Plusieurs documents prévoyaient un **processus worker séparé** pour les hooks
 |---|---|---|
 | [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md) (H2) | Ajouter un processus worker séparé du cycle de vie de l'API | H2 devient : planificateur des hooks dans le serveur, démarré et arrêté avec lui |
 | [CODING_STANDARDS.md](../quality/CODING_STANDARDS.md) (ARCH-7) | Le worker réutilise les modules du serveur | ARCH-7 devient : le module `hooks` utilise les autres modules par leurs exports |
-| [PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md) | Rôles PostgreSQL distincts pour l'API et le worker | Un seul rôle applicatif au MVP ; le moindre privilège entre API et hooks n'est plus séparé par rôle |
+| [PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md) | Rôles PostgreSQL distincts pour l'API et le worker | Un seul rôle applicatif au MVP, `area_server` ([project/database](../../project/database/README.md#rôles)) ; le moindre privilège entre API et hooks n'est plus séparé par rôle |
 | [BACKEND_CANDIDATES.md](../Backend/selection/BACKEND_CANDIDATES.md) (C5) | Critère « worker de hooks » comme processus séparé | Note : choix du MVP différent, critère conservé pour un découpage ultérieur |
 
 Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1), avec sa condition de révision : si les hooks gênent les temps de réponse de l'API, le module `hooks` passe dans un processus séparé qui réutilise les mêmes modules.
@@ -143,6 +160,6 @@ Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1),
 | Fichier Docker Compose | Fait | #114 |
 | Description OpenAPI | Fichier commité ; le code qui le génère (`npm run openapi`) n'est pas encore sur `dev` | #164 |
 | Modèle de workflow | Fait | #118 |
-| PostgreSQL dans la stack | À livrer | #111 |
+| PostgreSQL dans la stack | Fait : services `db` et `migrate`, réseau interne, volume `db_data` | #111 |
 | Modules du serveur (comptes, services, workflows, hooks, moteur) | À livrer | #119 à #128 |
 | Déploiement sur un serveur en ligne (HTTPS) | À livrer | Réponse du local manager à [#109](https://github.com/eric-faure-dunand/AREA/issues/109) ([MVP_SCOPE.md](../management/MVP_SCOPE.md)) |

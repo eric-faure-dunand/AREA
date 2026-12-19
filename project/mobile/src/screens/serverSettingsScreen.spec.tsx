@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 
+import { jsonResponse } from "../api/testFetch";
 import { SERVER_URL_STORAGE_KEY } from "../hooks/useServerSettings";
 import { strings } from "../i18n/strings";
 import { ServerSettingsScreen } from "./serverSettingsScreen";
@@ -32,7 +33,7 @@ describe("ServerSettingsScreen when saving", () => {
   it("tests, saves and confirms a reachable server", async () => {
     jest
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(null, { status: 200 }));
+      .mockResolvedValue(jsonResponse(200, { status: "ok" }));
     render(<ServerSettingsScreen />);
 
     submit(`${SERVER_URL}/`);

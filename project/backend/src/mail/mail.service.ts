@@ -73,9 +73,9 @@ export class MailService implements OnApplicationShutdown {
     const from = this.config.get<string>("MAIL_FROM")?.trim();
     const user = this.config.get<string>("SMTP_USER");
     const pass = this.config.get<string>("SMTP_PASSWORD");
-    const secure = this.readBoolean("SMTP_SECURE");
-    const requireTLS = this.readBoolean("SMTP_REQUIRE_TLS");
-    const hasTls = secure || requireTLS;
+    const isSecure = this.readBoolean("SMTP_SECURE");
+    const shouldRequireTls = this.readBoolean("SMTP_REQUIRE_TLS");
+    const hasTls = isSecure || shouldRequireTls;
     const isProduction = this.config.get<string>("NODE_ENV") === "production";
 
     if (
@@ -100,8 +100,8 @@ export class MailService implements OnApplicationShutdown {
         transport: createTransport({
           host,
           port,
-          secure,
-          requireTLS,
+          secure: isSecure,
+          requireTLS: shouldRequireTls,
           auth: user && pass ? { user, pass } : undefined,
           tls: { rejectUnauthorized: true },
           connectionTimeout: SMTP_SETUP_TIMEOUT_MS,

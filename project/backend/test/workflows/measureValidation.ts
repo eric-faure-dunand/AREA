@@ -27,14 +27,14 @@ const metadata = { type: "body", metatype: WorkflowDefinitionDto } as const;
 function linkChain(chain: ReactionNode[]): object[] {
   return chain.map((node, index) => ({
     ...node,
-    next: chain[index + 1]?.id ?? null,
+    next: chain.at(index + 1)?.id ?? null,
   }));
 }
 
 /** Même workflow au format « graphe de nœuds » (ancien WEB_API_NEEDS §6.1). */
 function toGraphFormat(definition: WorkflowDefinition): object {
   const { trigger, reactions, condition } = definition;
-  const firstAfterTrigger = reactions[0]?.id ?? condition?.id ?? null;
+  const firstAfterTrigger = reactions.at(0)?.id ?? condition?.id ?? null;
   const nodes: object[] = [
     { ...trigger, next: firstAfterTrigger },
     ...linkChain(reactions),
@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     const milliseconds = await medianValidationMs(nested);
     const microsecondsPerReaction = (milliseconds * 1000) / count;
     lines.push(
-      `| ${count} | ${Buffer.byteLength(nested)} | ${Buffer.byteLength(graph)} | ${milliseconds.toFixed(MILLISECONDS_DECIMALS)} | ${microsecondsPerReaction.toFixed(1)} |`,
+      `| ${String(count)} | ${String(Buffer.byteLength(nested))} | ${String(Buffer.byteLength(graph))} | ${milliseconds.toFixed(MILLISECONDS_DECIMALS)} | ${microsecondsPerReaction.toFixed(1)} |`,
     );
   }
   process.stdout.write(`${lines.join("\n")}\n`);

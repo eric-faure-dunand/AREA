@@ -143,12 +143,48 @@ termine avec succès indique que le relais SMTP a accepté le message.
 | `SMTP_SECURE`                | `true` pour TLS direct. La valeur par défaut est `false`.                                                       |
 | `SMTP_REQUIRE_TLS`           | `true` pour exiger STARTTLS. La valeur par défaut est `false`.                                                  |
 | `SMTP_USER`, `SMTP_PASSWORD` | À renseigner ensemble pour un relais authentifié. Mailpit fonctionne sans ces variables.                        |
+| `WEB_ORIGIN`                 | Origine publique du client web, sans chemin, paramètres ni fragment. HTTPS en production.                       |
 
-Une configuration absente ou invalide fait échouer l’envoi sans empêcher
-le démarrage du serveur. En production, le service exige TLS, des
-identifiants et un certificat valide. Les délais sont de cinq secondes
+Le service `server` dans `docker-compose.yml` reçoit ces variables depuis
+l’environnement Compose, par exemple via un fichier établi à partir de
+`.env.example`. La stack standard conserve `NODE_ENV=production`. Une
+configuration SMTP absente ou invalide fait échouer l’envoi sans empêcher
+le démarrage du serveur. En production, le service exige des identifiants,
+TLS direct ou STARTTLS obligatoire, et un certificat valide. Les délais sont de cinq secondes
 pour DNS, la connexion et la salutation SMTP, et de dix secondes pour
 l’inactivité du socket.
+
+### Mailpit avec le serveur de la stack
+
+Depuis la racine du dépôt, utiliser le fichier `docker-compose.mailpit.yml`
+avec le profil `dev` et un plugin Compose prenant en charge `!override`.
+La surcharge règle le serveur local en mode développement et fixe les
+paramètres SMTP fictifs pour Mailpit. Les ports du serveur, du web et de
+Mailpit sont liés à la boucle locale IPv4.
+
+```bash
+test_env=$(mktemp)
+test_project="area-mailpit-$(basename "$test_env" | tr '[:upper:].' '[:lower:]-')"
+printf 'DB_ADMIN_PASSWORD=test-admin\nDB_SERVER_PASSWORD=test-server\n' > "$test_env"
+
+compose_mailpit() {
+  docker compose -p "$test_project" --env-file "$test_env" \
+    -f docker-compose.yml -f docker-compose.mailpit.yml --profile dev "$@"
+}
+
+compose_mailpit up -d --build server
+curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8025/api/v1/messages >/dev/null
+curl -fsS http://127.0.0.1:8080/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"compose@example.test","username":"ComposeTest","password":"Mot de passe fictif","locale":"fr"}'
+```
+
+Le compte fictif doit recevoir un email dans [Mailpit](http://127.0.0.1:8025).
+Pour lancer aussi le client web et le build Android, omettre `server` dans
+la commande `up`. Pour supprimer ce projet de test et ses volumes uniquement,
+exécuter `compose_mailpit down --volumes` puis `rm "$test_env"`.
+Utiliser uniquement le fichier Compose standard pour le déploiement.
 
 ### Test d’intégration de l’email de confirmation
 

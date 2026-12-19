@@ -1,7 +1,17 @@
+map $request_uri $access_path {
+  default "-";
+  ~^(?<path_without_query>/[^?]*) $path_without_query;
+}
+
+log_format area_access escape=json
+  '{"method":"$request_method","path":"$access_path",'
+  '"status":"$status","request_time":"$request_time"}';
+
 server {
   listen 8080;
   root /usr/share/nginx/html;
   index index.html;
+  access_log /dev/stdout area_access;
 
   resolver 127.0.0.11 valid=30s ipv6=off;
   set $api_upstream ${API_UPSTREAM};

@@ -53,8 +53,11 @@ const assert = require("node:assert/strict");
 const { access } = require("node:fs/promises");
 const { setTimeout: delay } = require("node:timers/promises");
 const { NestFactory } = require("@nestjs/core");
+const { eq, sql } = require("drizzle-orm");
+const { accountConfirmationTokens, users } = require("./dist/db/schema");
 const { AppModule } = require("./dist/src/app.module");
 const { AuthModule } = require("./dist/src/auth/auth.module");
+const { DatabaseService } = require("./dist/src/database/database.service");
 const {
   AccountConfirmationEmailService,
 } = require("./dist/src/auth/accountConfirmationEmail.service");
@@ -108,14 +111,7 @@ async function verifyRegistration(app) {
   assert.equal(total, 2, "Un seul nouvel email doit suivre l'inscription.");
   const received = messages.find(({ To }) => To.some(({ Address }) => Address === recipient));
   assert.ok(received, "L'adresse normalisée doit recevoir le message.");
-  const message = await readMailpit(`message/${received.ID}`);
-  const link = message.Text.split(/\r?\n/).find((line) => line.startsWith("http://"));
-  assert.ok(link, "Le message doit contenir le lien de confirmation.");
-  const confirmationUrl = new URL(link);
-  assert.equal(confirmationUrl.origin, "http://web.example.test");
-  assert.equal(confirmationUrl.pathname, "/confirm");
-  const token = confirmationUrl.searchParams.get("token");
-  assert.ok(token, "Le lien doit contenir le jeton.");
+  const token = await readToken(received.ID);
   const confirmation = await post(base, "confirm", { token });
   assert.equal(confirmation.status, 204);
   assert.equal(await confirmation.text(), "");
@@ -123,6 +119,77 @@ async function verifyRegistration(app) {
   assert.equal(replay.status, 400);
   assert.equal((await replay.json()).code, "TOKEN_INVALID");
   console.log("OK : inscription, email à l'adresse normalisée, confirmation HTTP et refus du rejeu.");
+}
+
+async function readToken(messageId) {
+  const message = await readMailpit(`message/${messageId}`);
+  const link = message.Text.split(/\r?\n/).find((line) => line.startsWith("http://"));
+  assert.ok(link, "Le message doit contenir le lien de confirmation.");
+  const confirmationUrl = new URL(link);
+  assert.equal(confirmationUrl.origin, "http://web.example.test");
+  assert.equal(confirmationUrl.pathname, "/confirm");
+  const token = confirmationUrl.searchParams.get("token");
+  assert.ok(token, "Le lien doit contenir le jeton.");
+  return token;
+}
+
+async function waitForMessage(recipient, previousMessageId) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const inbox = await readMailpit("messages");
+    const message = inbox.messages.find(({ ID, To }) =>
+      ID !== previousMessageId && To.some(({ Address }) => Address === recipient),
+    );
+    if (message) {
+      return { id: message.ID, total: inbox.total };
+    }
+    await delay(100);
+  }
+  throw new Error("Mailpit n’a pas reçu le message de confirmation attendu.");
+}
+
+async function verifyResend(app) {
+  const base = await app.getUrl();
+  const database = app.get(DatabaseService).db;
+  const recipient = "resend@example.test";
+  const registration = await post(base, "register", {
+    email: recipient,
+    username: "Resend",
+    password: "Mot de passe fictif",
+    locale: "en",
+  });
+  assert.equal(registration.status, 201);
+  const { id } = await registration.json();
+  const first = await waitForMessage(recipient);
+  const oldToken = await readToken(first.id);
+
+  await database.insert(users).values([
+    { email: "oidc@example.test", username: "Oidc" },
+    { email: "no-token@example.test", username: "NoToken", passwordHash: "hash-factice" },
+  ]);
+  for (const email of [
+    recipient, "registered@example.test", "unknown@example.test",
+    "oidc@example.test", " No-Token@EXAMPLE.TEST ",
+  ]) {
+    const response = await post(base, "confirm/resend", { email });
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), "");
+  }
+  // Ce message clôt la série FIFO : seules les demandes éligibles ont pu envoyer.
+  const noToken = await waitForMessage("no-token@example.test");
+  assert.equal(noToken.total, first.total + 1);
+  assert.equal((await post(base, "confirm", { token: await readToken(noToken.id) })).status, 204);
+
+  await database.update(accountConfirmationTokens)
+    .set({ createdAt: sql`clock_timestamp() - interval '61 seconds'` })
+    .where(eq(accountConfirmationTokens.userId, id));
+  assert.equal((await post(base, "confirm/resend", { email: recipient })).status, 202);
+  const renewed = await waitForMessage(recipient, first.id);
+  assert.equal(renewed.total, noToken.total + 1);
+  const invalid = await post(base, "confirm", { token: oldToken });
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).code, "TOKEN_INVALID");
+  assert.equal((await post(base, "confirm", { token: await readToken(renewed.id) })).status, 204);
+  console.log("OK : renvoi sélectif, délai, émission sans jeton et remplacement du lien.");
 }
 
 async function run() {
@@ -157,6 +224,7 @@ async function run() {
     assert.ok(message.Text.includes("This link is valid for 24 hours."));
     console.log("OK : destinataire, sujet, lien encodé et validité de 24 heures.");
     await verifyRegistration(app);
+    await verifyResend(app);
   } finally {
     await app.close();
   }

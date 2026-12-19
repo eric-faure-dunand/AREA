@@ -2,7 +2,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { HttpException, INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -15,6 +15,7 @@ import type { App } from "supertest/types";
 import { accountConfirmationTokens, users } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AccountConfirmationService } from "../../src/auth/accountConfirmation.service";
+import { AccountConfirmationEmailService } from "../../src/auth/accountConfirmationEmail.service";
 import { DatabaseService } from "../../src/database/database.service";
 
 const TOKEN_INVALID = { code: "TOKEN_INVALID", message: "Token invalid" };
@@ -34,6 +35,9 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   let database: DatabaseService;
   let service: AccountConfirmationService;
   let observerPool: Pool | undefined;
+  const send = mock.fn<AccountConfirmationEmailService["send"]>(() =>
+    Promise.resolve(),
+  );
 
   before(async () => {
     const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
@@ -55,6 +59,8 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(new ConfigService({ DATABASE_URL: url.href }))
+      .overrideProvider(AccountConfirmationEmailService)
+      .useValue({ send })
       .compile();
     database = moduleRef.get(DatabaseService);
     service = moduleRef.get(AccountConfirmationService);
@@ -123,6 +129,52 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
       .post("/api/auth/confirm")
       .send({ token });
   }
+
+  it(
+    "ne restaure pas l'ancien jeton si le SMTP échoue après renouvellement",
+    { timeout: 5_000 },
+    async () => {
+      const userId = await createAccount("renvoi-smtp");
+      const previous = await issue(userId);
+      await ageToken(userId);
+      await createAccount("renvoi-apres-echec");
+
+      let markNextEmail: (token: string) => void = () => undefined;
+      const nextEmail = new Promise<string>((resolve) => {
+        markNextEmail = resolve;
+      });
+      send.mock.mockImplementationOnce(() =>
+        Promise.reject(new Error("Panne SMTP factice")),
+      );
+      send.mock.mockImplementationOnce((email, token) => {
+        assert.equal(email, "renvoi-apres-echec@example.test");
+        markNextEmail(token);
+        return Promise.resolve();
+      }, 1);
+      assert.ok(app);
+      const server = request(app.getHttpServer());
+      for (const email of [
+        "renvoi-smtp@example.test",
+        "renvoi-apres-echec@example.test",
+      ]) {
+        await server
+          .post("/api/auth/confirm/resend")
+          .send({ email })
+          .expect(202)
+          .expect("");
+      }
+      await postConfirmation(await nextEmail).expect(204);
+      const [persisted] = await tokensFor(userId);
+      const failedToken = send.mock.calls[0].arguments[1];
+      assert.equal(
+        persisted.tokenHash,
+        createHash("sha256").update(failedToken).digest("hex"),
+      );
+      await postConfirmation(previous).expect(400).expect(TOKEN_INVALID);
+      assert.equal(await service.resend(userId), null);
+      assert.deepEqual(await tokensFor(userId), [persisted]);
+    },
+  );
 
   it("confirme le compte via HTTP, supprime le jeton et refuse sa réutilisation", async () => {
     const userId = await createAccount("http-confirmation");

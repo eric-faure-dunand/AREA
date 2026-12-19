@@ -164,7 +164,9 @@ une instance Mailpit sur un réseau Docker interne. Il vérifie le
 destinataire, le sujet, l’encodage du lien et la mention des 24 heures
 via l’API de Mailpit. Il applique aussi les migrations sur un PostgreSQL 16
 temporaire, inscrit un compte via HTTP et utilise le jeton reçu par email
-pour le confirmer. Aucun port n’est publié. Les conteneurs, les données
+pour le confirmer. Il vérifie aussi le renvoi par SMTP, le délai de
+renouvellement et l’invalidation de l’ancien lien. Aucun port n’est publié.
+Les conteneurs, les données
 PostgreSQL de test, le réseau et les tags de test sont retirés à la fin.
 
 ## Hachage des mots de passe
@@ -207,8 +209,8 @@ l’adresse normalisée, sans file d’attente ni nouvelle tentative automatique
 
 Si l’émission du jeton ou l’envoi échoue, le serveur émet un avertissement
 générique et répond toujours `201` avec `{ id, email }`. Le compte reste
-non confirmé. Le renvoi du lien, prévu au lot 4C, permettra de reprendre
-la confirmation.
+non confirmé. `POST /api/auth/confirm/resend` permet de reprendre la
+confirmation.
 
 | HTTP | Code               | Cas                                             |
 | ---- | ------------------ | ----------------------------------------------- |
@@ -248,8 +250,22 @@ du nouveau jeton, valable 24 heures.
 
 L’émission initiale conserve un jeton déjà créé par un renvoi concurrent.
 Si la confirmation obtient le verrou en premier, un renvoi ultérieur ne
-peut plus émettre de jeton. L’accès HTTP au renvoi et son envoi SMTP
-seront raccordés au lot 4C2.
+peut plus émettre de jeton.
+
+`POST /api/auth/confirm/resend` accepte un corps JSON contenant seulement
+`email`, normalisé comme lors de l’inscription. La route répond `202`
+sans corps dès que la demande entre dans la file, avant toute recherche
+du compte. Le même statut vaut pour une adresse inconnue, un compte
+inéligible ou une demande prématurée. Un corps invalide ou un JSON mal
+formé renvoie `400 VALIDATION_ERROR`. Une file saturée renvoie
+`500 INTERNAL_ERROR` indépendamment de l’adresse.
+
+La file en mémoire traite les demandes dans l’ordre et contient au plus
+32 demandes, traitement en cours inclus. Les demandes en attente peuvent
+être perdues au redémarrage du processus. Les échecs après acceptation sont
+journalisés sans données sensibles. Si SMTP échoue après renouvellement,
+l’ancien lien reste invalide et une nouvelle demande est possible après
+le délai de 60 secondes.
 
 `npm test` vérifie le DTO et la route HTTP. `sh test/db/testPostgres.sh`
 vérifie la confirmation et la consommation du jeton sur PostgreSQL 16 isolé,

@@ -34,7 +34,7 @@ export class AuthModule implements OnModuleInit {
 
     // Nest installe le parseur avant ce hook et son gestionnaire d'erreurs après.
     adapter.use(
-      /^\/api\/auth\/register\/?$/i,
+      /^\/api\/auth\/(?:register|confirm)\/?$/i,
       (
         error: unknown,
         request: { method: string; is(type: string): unknown },

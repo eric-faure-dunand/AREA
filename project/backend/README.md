@@ -216,6 +216,22 @@ Depuis `project/backend`, lancer `npm test` pour les tests backend et
 `sh test/db/testPostgres.sh` pour les tests sur PostgreSQL 16 isolé,
 dont le parcours HTTP complet et les inscriptions concurrentes.
 
+## Confirmation du compte
+
+`POST /api/auth/confirm` est une route publique. Le corps JSON doit contenir
+uniquement `token`, une chaîne non vide transmise telle quelle au service.
+Un jeton valide confirme le compte et est consommé dans la même transaction.
+La réponse est alors `204` sans corps.
+
+Un corps invalide ou un JSON mal formé renvoie `400 VALIDATION_ERROR`.
+Un jeton inconnu ou déjà utilisé renvoie `400 TOKEN_INVALID`, et un jeton
+expiré renvoie `400 TOKEN_EXPIRED`. Un échec technique renvoie
+`500 INTERNAL_ERROR` sans détail interne.
+
+`npm test` vérifie le DTO et la route HTTP. `sh test/db/testPostgres.sh`
+vérifie la confirmation et la consommation du jeton sur PostgreSQL 16 isolé,
+y compris lorsque deux requêtes arrivent en parallèle.
+
 ## Organisation
 
 ```text

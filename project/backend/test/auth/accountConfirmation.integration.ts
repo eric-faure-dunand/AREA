@@ -4,16 +4,20 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { HttpException } from "@nestjs/common";
+import { HttpException, INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import request from "supertest";
+import type { App } from "supertest/types";
 import { accountConfirmationTokens, users } from "../../db/schema";
+import { AppModule } from "../../src/app.module";
 import { AccountConfirmationService } from "../../src/auth/accountConfirmation.service";
-import { AuthModule } from "../../src/auth/auth.module";
 import { DatabaseService } from "../../src/database/database.service";
+
+const TOKEN_INVALID = { code: "TOKEN_INVALID", message: "Token invalid" };
 
 function assertTokenError(error: unknown, code: string, status = 400): void {
   assert.ok(error instanceof HttpException);
@@ -26,6 +30,7 @@ function assertTokenError(error: unknown, code: string, status = 400): void {
 
 describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   let moduleRef: TestingModule | undefined;
+  let app: INestApplication<App> | undefined;
   let database: DatabaseService;
   let service: AccountConfirmationService;
   let observerPool: Pool | undefined;
@@ -47,17 +52,19 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
 
     url.pathname = "/confirmation_lifecycle_test";
     observerPool = new Pool({ connectionString: url.href });
-    moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+    moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(new ConfigService({ DATABASE_URL: url.href }))
       .compile();
     database = moduleRef.get(DatabaseService);
     service = moduleRef.get(AccountConfirmationService);
     await migrate(database.db, { migrationsFolder: "db/migrations" });
+    app = moduleRef.createNestApplication();
+    await app.init();
   });
 
   after(async () => {
-    await moduleRef?.close();
+    await (app ?? moduleRef)?.close();
     await observerPool?.end();
   });
 
@@ -102,6 +109,55 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     assert.ok(token);
     return token;
   }
+
+  function postConfirmation(token: string) {
+    assert.ok(app);
+    return request(app.getHttpServer())
+      .post("/api/auth/confirm")
+      .send({ token });
+  }
+
+  it("confirme le compte via HTTP, supprime le jeton et refuse sa réutilisation", async () => {
+    const userId = await createAccount("http-confirmation");
+    const token = await issue(userId);
+    await postConfirmation(` ${token} `).expect(400).expect(TOKEN_INVALID);
+    assert.equal((await accountFor(userId)).confirmed, false);
+    await postConfirmation(token).expect(204).expect("");
+    assert.equal((await accountFor(userId)).confirmed, true);
+    assert.deepEqual(await tokensFor(userId), []);
+    await postConfirmation(token).expect(400).expect(TOKEN_INVALID);
+  });
+
+  it("refuse via HTTP un jeton expiré et conserve le compte non confirmé", async () => {
+    const userId = await createAccount("http-expiration");
+    const token = await issue(userId);
+    await database.db
+      .update(accountConfirmationTokens)
+      .set({ expiresAt: new Date("2000-01-01T00:00:00.000Z") })
+      .where(eq(accountConfirmationTokens.userId, userId));
+    await postConfirmation(token)
+      .expect(400)
+      .expect({ code: "TOKEN_EXPIRED", message: "Token expired" });
+    assert.equal((await accountFor(userId)).confirmed, false);
+    assert.equal((await tokensFor(userId)).length, 1);
+  });
+
+  it("n'accepte qu'une des deux confirmations HTTP concurrentes", async () => {
+    const userId = await createAccount("http-concurrence");
+    const token = await issue(userId);
+    const responses = await Promise.all([
+      postConfirmation(token),
+      postConfirmation(token),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [204, 400]);
+    assert.equal(responses.find(({ status }) => status === 204)?.text, "");
+    assert.deepEqual(
+      responses.find(({ status }) => status === 400)?.body,
+      TOKEN_INVALID,
+    );
+    assert.equal((await accountFor(userId)).confirmed, true);
+    assert.deepEqual(await tokensFor(userId), []);
+  });
 
   async function expectTokenError(token: string, code: string): Promise<void> {
     await assert.rejects(service.confirm(token), (error: unknown) => {
@@ -320,6 +376,9 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
         assertTokenError(error, "INTERNAL_ERROR", 500);
         return true;
       });
+      await postConfirmation(token)
+        .expect(500)
+        .expect({ code: "INTERNAL_ERROR", message: "Internal error" });
       assert.deepEqual(await accountFor(userId), accountBefore);
       assert.deepEqual(await tokensFor(userId), tokensBefore);
     } finally {

@@ -49,3 +49,35 @@ Le serveur et le client web ont été démarrés avec `docker compose up -d serv
 | `docker compose down` | Stack arrêtée | _à compléter_ |
 
 À noter aussi : date, membre, système, versions de Docker et de Compose, durée du premier lancement, et tout écart avec le README (corrigé dans la même PR).
+
+## Validation en ligne de U5 à faire
+
+La [cible MVP](../architecture/ARCHITECTURE.md#7-déploiement-cible-du-mvp)
+associe un VPS Linux, la stack Compose et un proxy HTTPS avec Let’s Encrypt.
+L’[ADR-003](../architecture/decisions/ADR-003-smtp-transactionnel.md) retient
+Brevo. La revue locale avec Mailpit est acquise. Les contrôles ci-dessous
+restent à exécuter sur l’environnement déployé.
+
+- [ ] Choisir l’hébergeur, le domaine, le proxy et le client ACME avec
+  l’équipe. Configurer le DNS, vérifier l’émission et le renouvellement du
+  certificat ainsi que l’accès HTTPS depuis un navigateur externe.
+- [ ] Vérifier que le proxy relaie le web et l’API, que PostgreSQL et les
+  ports applicatifs directs restent privés et que le profil Mailpit est
+  désactivé sur le serveur en ligne. Restreindre les ports hôte 8080 et
+  8081 publiés par la stack standard dans la configuration de déploiement.
+- [ ] Vérifier **SEC-2** avec un marqueur fictif dans les journaux
+  d’accès et d’erreurs de nginx et du proxy HTTPS externe, y compris les
+  redirections et réponses d’erreur. Le journal d’erreurs nginx a déjà
+  exposé le marqueur sur un `500` local de `/confirm`. Traiter cet écart
+  avant d’utiliser un lien réel.
+- [ ] Authentifier le domaine expéditeur selon les instructions Brevo,
+  configurer l’adresse d’envoi et injecter les identifiants SMTP hors du
+  dépôt. Vérifier depuis le conteneur le DNS, l’egress SMTP, TLS et
+  l’authentification avec les
+  [variables existantes](../../project/backend/README.md#brevo-en-production).
+- [ ] Sur une boîte de test autorisée, vérifier la réception via Brevo,
+  le classement du message, le lien HTTPS, la confirmation, le refus du
+  rejeu et le renvoi. Consigner le résultat sans copier le jeton ni le message.
+- [ ] Suivre la traduction des emails dans
+  [L11](../Frontend/tasks/ACCESSIBILITY_I18N_TASKS.md) et transmettre à
+  Florent les deux écarts web répertoriés dans l’ADR-003.

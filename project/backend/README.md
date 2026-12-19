@@ -154,6 +154,34 @@ TLS direct ou STARTTLS obligatoire, et un certificat valide. Les délais sont de
 pour DNS, la connexion et la salutation SMTP, et de dix secondes pour
 l’inactivité du socket.
 
+### Brevo en production
+
+Brevo est le relais cible décrit dans l’[ADR-003](../../doc/architecture/decisions/ADR-003-smtp-transactionnel.md).
+Le paramétrage suivant réutilise le transport SMTP générique de Nodemailer.
+Le port 465 correspond au TLS direct. Renseigner les valeurs propres au
+déploiement hors du dépôt, garder `NODE_ENV=production` et utiliser la stack
+Compose standard.
+
+| Variable           | Valeur cible                                                              |
+| ------------------ | ------------------------------------------------------------------------- |
+| `SMTP_HOST`        | `smtp-relay.brevo.com`                                                    |
+| `SMTP_PORT`        | `465`                                                                     |
+| `SMTP_SECURE`      | `true`                                                                    |
+| `SMTP_REQUIRE_TLS` | `false` en TLS direct, car le chiffrement est établi dès la connexion     |
+| `SMTP_USER`        | Identifiant SMTP fourni par Brevo                                         |
+| `SMTP_PASSWORD`    | Clé SMTP Brevo                                                            |
+| `MAIL_FROM`        | Adresse d’expédition validée sur le domaine authentifié                   |
+| `WEB_ORIGIN`       | Origine HTTPS publique du client web, sans chemin, paramètres ni fragment |
+
+Brevo utilise une clé SMTP distincte de la clé API. La sortie TCP vers le
+relais, l’authentification, le certificat SMTP et la réception doivent être
+vérifiés depuis le serveur déployé. L’hébergeur, le domaine et les identifiants
+restent à définir. Les [contrôles en ligne](../../doc/management/DEPLOY_CHECK.md#validation-en-ligne-de-u5-à-faire)
+sont encore à réaliser.
+[Configuration SMTP Brevo](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
+· [Ports et chiffrement](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525)
+(consultés le 19/12/2026).
+
 ### Mailpit avec le serveur de la stack
 
 Depuis la racine du dépôt, utiliser le fichier `docker-compose.mailpit.yml`

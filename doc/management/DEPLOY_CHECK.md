@@ -67,9 +67,9 @@ restent à exécuter sur l’environnement déployé.
   8081 publiés par la stack standard dans la configuration de déploiement.
 - [ ] Vérifier **SEC-2** avec un marqueur fictif dans les journaux
   d’accès et d’erreurs de nginx et du proxy HTTPS externe, y compris les
-  redirections et réponses d’erreur. Le journal d’erreurs nginx a déjà
-  exposé le marqueur sur un `500` local de `/confirm`. Traiter cet écart
-  avant d’utiliser un lien réel.
+  redirections et réponses d’erreur. Le fragment a passé cette vérification
+  localement. Vérifier également que les journaux, traces et outils
+  d’observabilité excluent le corps de `POST /api/auth/confirm`.
 - [ ] Authentifier le domaine expéditeur selon les instructions Brevo,
   configurer l’adresse d’envoi et injecter les identifiants SMTP hors du
   dépôt. Vérifier depuis le conteneur le DNS, l’egress SMTP, TLS et
@@ -78,6 +78,16 @@ restent à exécuter sur l’environnement déployé.
 - [ ] Sur une boîte de test autorisée, vérifier la réception via Brevo,
   le classement du message, le lien HTTPS, la confirmation, le refus du
   rejeu et le renvoi. Consigner le résultat sans copier le jeton ni le message.
+- [ ] Vérifier dans le message livré si Brevo réécrit le lien, et si le client
+  mail conserve le fragment jusqu’à AREA. Confirmer avec Brevo comment désactiver
+  le suivi et la réécriture des liens pour l’envoi transactionnel SMTP
+  retenu. La documentation consultée le 19/12/2026 décrit l’anonymisation
+  des clics, qui conserve des mesures, et un réglage de suivi par contact
+  applicable au SMTP. Elle ne confirme pas une désactivation de la réécriture
+  par message SMTP. Aucun en-tête spécifique à Brevo n’est utilisé.
+  [Réécriture des liens](https://help.brevo.com/hc/en-us/articles/209421325-Why-is-the-URL-of-my-links-different-from-what-I-have-chosen)
+  · [Suivi par contact](https://help.brevo.com/hc/en-us/articles/37114679474706-About-email-tracking-pixels-and-the-CNIL-recommendation-in-Brevo)
+  · [Anonymisation](https://help.brevo.com/hc/en-us/articles/11643306229906-Can-I-anonymize-the-tracking-of-opens-and-clicks-for-my-emails)
 - [ ] Suivre la traduction des emails dans
   [L11](../Frontend/tasks/ACCESSIBILITY_I18N_TASKS.md) et transmettre à
   Florent les deux écarts web répertoriés dans l’ADR-003.

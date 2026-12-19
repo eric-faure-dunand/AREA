@@ -128,7 +128,8 @@ async function readToken(messageId) {
   const confirmationUrl = new URL(link);
   assert.equal(confirmationUrl.origin, "http://web.example.test");
   assert.equal(confirmationUrl.pathname, "/confirm");
-  const token = confirmationUrl.searchParams.get("token");
+  assert.equal(confirmationUrl.search, "");
+  const token = new URLSearchParams(confirmationUrl.hash.slice(1)).get("token");
   assert.ok(token, "Le lien doit contenir le jeton.");
   return token;
 }
@@ -217,7 +218,7 @@ async function run() {
     assert.equal(message.Subject, "Confirm your AREA account");
     assert.ok(
       message.Text.split(/\r?\n/).includes(
-        "http://web.example.test/confirm?token=fictif%2B%2F%3F%26%3D%23",
+        "http://web.example.test/confirm#token=fictif%2B%2F%3F%26%3D%23",
       ),
       "Le message doit contenir le lien de confirmation avec le jeton encodé.",
     );

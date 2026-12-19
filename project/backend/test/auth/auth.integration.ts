@@ -122,7 +122,7 @@ describe("Inscription locale sur PostgreSQL", () => {
       .split("\n")
       .find((line) => line.startsWith("https://"));
     assert.ok(link);
-    const token = new URL(link).searchParams.get("token");
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
     assert.ok(token);
     const [storedToken] = await database.db
       .select()

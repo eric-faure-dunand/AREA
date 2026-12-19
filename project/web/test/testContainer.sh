@@ -106,4 +106,25 @@ docker stop -t "$STOP_TIMEOUT_SECONDS" "$CONTAINER" >/dev/null
 exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$CONTAINER")"
 [ "$exit_code" = "0" ] || fail "arrêt non propre (code de sortie $exit_code)"
 
+docker rm "$CONTAINER" >/dev/null
+# Sans index.html, la navigation déclenche une erreur de redirection interne.
+docker run -d --name "$CONTAINER" --network "$NETWORK" \
+  -p "${HOST_PORT}:${CONTAINER_PORT}" -v "$APK_ROOT:/usr/share/nginx/html:ro" \
+  "$IMAGE" >/dev/null
+fragment_url="$BASE_URL/confirm#token=$TOKEN_MARKER"
+elapsed=0
+until [ "$(curl -s -o /dev/null -w '%{http_code}' "$fragment_url")" = "500" ]; do
+  elapsed=$((elapsed + 1))
+  [ "$elapsed" -ge "$STARTUP_TIMEOUT_SECONDS" ] && fail "le test d’erreur ne reçoit pas de 500"
+  sleep 1
+done
+logs="$(docker logs "$CONTAINER" 2>&1)"
+printf '%s\n' "$logs" | grep -q '"path":"/confirm","status":"500"' \
+  || fail "le journal d’accès ne contient pas le 500 de /confirm"
+printf '%s\n' "$logs" | grep -Fq 'rewrite or internal redirection cycle' \
+  || fail "le journal d’erreurs ne contient pas le diagnostic du 500"
+if printf '%s\n' "$logs" | grep -Fq "$TOKEN_MARKER"; then
+  fail "le jeton du fragment apparaît dans les journaux nginx"
+fi
+
 echo "OK : en-têtes, routes, proxy, APK, journal d'accès expurgé, non-root et arrêt propre"

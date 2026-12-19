@@ -5,7 +5,7 @@ const PAGES = [
   { path: "/", title: "Accueil" },
   { path: "/login", title: "Se connecter" },
   { path: "/register", title: "Créer un compte" },
-  { path: "/confirm?token=abc123", title: "Confirmation du compte" },
+  { path: "/confirm#token=abc123", title: "Confirmation du compte" },
   {
     path: "/auth/callback?error=OIDC_FAILED",
     title: "Connexion",

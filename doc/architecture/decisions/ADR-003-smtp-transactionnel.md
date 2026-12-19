@@ -76,6 +76,13 @@ transport exige une authentification, TLS avec certificat valide et une
 origine web HTTPS. Le [README du serveur](../../../project/backend/README.md#brevo-en-production)
 décrit le paramétrage cible.
 
+Le lien utilise `/confirm#token=…`. Le navigateur traite le fragment
+localement sans le transmettre lors de la navigation. Le client web récupère
+le jeton, remplace l’adresse dans l’historique puis transmet le jeton dans
+le corps du `POST /api/auth/confirm`
+existant. La génération n’émet plus de jeton en paramètre de requête.
+[RFC 3986, section 3.5](https://datatracker.ietf.org/doc/html/rfc3986#section-3.5)
+
 ## Compromis et conséquences
 
 L’envoi en ligne dépend du relais, de ses quotas et de sa disponibilité.
@@ -97,7 +104,10 @@ navigateur, le lien reçu a confirmé le compte, le rejeu et l’expiration ont 
 refusés, et le renvoi a invalidé l’ancien lien avant la confirmation avec le
 nouveau. Le journal d’accès nginx a exclu les paramètres de l’URL. Un
 `500` provoqué sur `/confirm` a toutefois reproduit la présence du jeton fictif
-dans le journal d’erreurs nginx. Le point **SEC-2** reste ouvert.
+dans le journal d’erreurs nginx avec l’ancien format. Avec le fragment, le
+test Docker conserve le diagnostic du `500` et le marqueur est absent des
+deux journaux. **SEC-2** reste à vérifier en ligne, notamment pour la capture
+des corps HTTP et les éventuelles réécritures du lien par Brevo.
 
 Le [contrôle de déploiement](../../management/DEPLOY_CHECK.md#validation-en-ligne-de-u5-à-faire)
 recense la validation réelle de Brevo, du proxy HTTPS et des journaux sur

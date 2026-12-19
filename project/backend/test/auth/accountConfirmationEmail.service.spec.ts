@@ -43,7 +43,7 @@ describe("AccountConfirmationEmailService", () => {
             {
               to: RECIPIENT,
               subject: "Confirm your AREA account",
-              text: "Confirm your AREA account by opening this link:\nhttps://area.example.test/confirm?token=factice%2B%2F%3F%26%3D%23\n\nThis link is valid for 24 hours.",
+              text: "Confirm your AREA account by opening this link:\nhttps://area.example.test/confirm#token=factice%2B%2F%3F%26%3D%23\n\nThis link is valid for 24 hours.",
             },
           ],
         ],
@@ -62,7 +62,7 @@ describe("AccountConfirmationEmailService", () => {
       await service.send(RECIPIENT, "factice");
       assert.match(
         sendText.mock.calls[0].arguments[0].text,
-        /http:\/\/127\.0\.0\.1:8081\/confirm\?token=factice/,
+        /http:\/\/127\.0\.0\.1:8081\/confirm#token=factice/,
       );
     } finally {
       await moduleRef.close();

@@ -54,9 +54,12 @@ un marqueur fictif dans ces deux en-têtes et dans le paramètre de l’URL.
 
 Ce format s’applique au journal d’accès du conteneur. Un test local avec
 un amont indisponible (HTTP 502) a confirmé que le journal d’erreurs nginx
-peut encore inclure l’URI d’origine et ses paramètres. Un proxy HTTPS externe
-dispose de sa propre configuration de journalisation, à vérifier sur
-l’environnement déployé.
+peut encore inclure l’URI d’origine et ses paramètres. Les nouveaux liens
+utilisent `/confirm#token=…`. Le test Docker provoque un `500` sur ce lien
+et vérifie que le diagnostic d’erreur subsiste sans le marqueur. Le client
+retire le fragment de l’adresse après lecture et envoie le jeton dans le
+corps du POST. La journalisation au proxy HTTPS externe, notamment celle
+des corps HTTP, reste à vérifier sur l’environnement déployé.
 
 ## Organisation du code
 

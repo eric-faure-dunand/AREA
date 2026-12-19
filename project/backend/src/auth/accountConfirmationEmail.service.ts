@@ -23,7 +23,7 @@ export class AccountConfirmationEmailService {
 
   async send(to: string, token: string): Promise<void> {
     const link = new URL("/confirm", this.getWebOrigin());
-    link.searchParams.set("token", token);
+    link.hash = new URLSearchParams({ token }).toString();
     try {
       await this.mailService.sendText({
         to,

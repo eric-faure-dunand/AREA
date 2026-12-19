@@ -127,6 +127,11 @@ Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
 
 ### Transport SMTP du backend
 
+Le service de confirmation utilise `WEB_ORIGIN` pour construire le lien
+vers `/confirm`. Renseigner une origine seule, par exemple
+`http://127.0.0.1:8081` en développement. En production, utiliser une
+origine HTTPS.
+
 `MailModule` exporte `MailService.sendText({ to, subject, text })`.
 Le transport est créé au premier envoi et réutilisé. Un envoi qui se
 termine avec succès indique que le relais SMTP a accepté le message.

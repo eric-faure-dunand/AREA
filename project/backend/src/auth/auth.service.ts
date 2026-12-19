@@ -2,11 +2,14 @@ import {
   ConflictException,
   Injectable,
   InternalServerErrorException,
+  Logger,
 } from "@nestjs/common";
 import { DrizzleQueryError } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { users } from "../../db/schema";
 import { DatabaseService } from "../database/database.service";
+import { AccountConfirmationService } from "./accountConfirmation.service";
+import { AccountConfirmationEmailService } from "./accountConfirmationEmail.service";
 import { RegisterDto } from "./dto/register.dto";
 import { RegisteredUserDto } from "./dto/registeredUser.dto";
 import { PasswordService } from "./password/password.service";
@@ -16,9 +19,13 @@ const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly passwordService: PasswordService,
+    private readonly accountConfirmationService: AccountConfirmationService,
+    private readonly accountConfirmationEmailService: AccountConfirmationEmailService,
   ) {}
 
   async register(input: RegisterDto): Promise<RegisteredUserDto> {
@@ -28,6 +35,28 @@ export class AuthService {
         throw new InternalServerErrorException(INTERNAL_ERROR);
       });
 
+    const user = await this.insertAccount(input, passwordHash);
+    await this.sendConfirmation(user);
+    return user;
+  }
+
+  private async sendConfirmation(user: RegisteredUserDto): Promise<void> {
+    try {
+      const token = await this.accountConfirmationService.issue(user.id);
+      if (token !== null) {
+        await this.accountConfirmationEmailService.send(user.email, token);
+        return;
+      }
+    } catch {
+      // L'inscription a déjà été persistée. Le renvoi permettra de reprendre.
+    }
+    this.logger.warn("Impossible d’envoyer la confirmation après inscription.");
+  }
+
+  private async insertAccount(
+    input: RegisterDto,
+    passwordHash: string,
+  ): Promise<RegisteredUserDto> {
     try {
       const rows = await this.databaseService.db
         .insert(users)

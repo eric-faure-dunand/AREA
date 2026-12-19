@@ -1,8 +1,9 @@
 // Vérifie le service d'inscription avec les vrais providers et PostgreSQL.
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
-import { HttpException, INestApplication } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
+import { HttpException, INestApplication, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { count, eq, or } from "drizzle-orm";
@@ -10,13 +11,18 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import request from "supertest";
 import type { App } from "supertest/types";
-import { externalIdentities, users } from "../../db/schema";
+import {
+  accountConfirmationTokens,
+  externalIdentities,
+  users,
+} from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { DatabaseService } from "../../src/database/database.service";
+import { MailService } from "../../src/mail/mail.service";
 
 const PASSWORD = "  Mot de Passe É🔐  ";
 const REGISTER_PATH = "/api/auth/register";
@@ -40,6 +46,7 @@ describe("Inscription locale sur PostgreSQL", () => {
   let auth: AuthService;
   let database: DatabaseService;
   let passwords: PasswordService;
+  const sendText = mock.fn<MailService["sendText"]>(() => Promise.resolve());
 
   before(async () => {
     const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
@@ -56,7 +63,14 @@ describe("Inscription locale sur PostgreSQL", () => {
     url.pathname = "/registration_test";
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
-      .useValue(new ConfigService({ DATABASE_URL: url.href }))
+      .useValue(
+        new ConfigService({
+          DATABASE_URL: url.href,
+          WEB_ORIGIN: "https://web.example.test",
+        }),
+      )
+      .overrideProvider(MailService)
+      .useValue({ sendText })
       .compile();
     auth = moduleRef.get(AuthService);
     database = moduleRef.get(DatabaseService);
@@ -69,6 +83,10 @@ describe("Inscription locale sur PostgreSQL", () => {
   after(async () => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- before peut échouer avant de créer l'application, voire le module.
     await (app ?? moduleRef)?.close();
+  });
+
+  beforeEach(() => {
+    sendText.mock.resetCalls();
   });
 
   function registration(
@@ -87,6 +105,70 @@ describe("Inscription locale sur PostgreSQL", () => {
   function register(fields: RegistrationFields): Promise<RegisteredUserDto> {
     return auth.register(Object.assign(new RegisterDto(), fields));
   }
+
+  it("envoie le jeton à l'adresse normalisée et confirme le compte avec le lien reçu", async () => {
+    const input = registration("HttpConfirmation");
+    const server = request(app.getHttpServer());
+    const created = await server
+      .post(REGISTER_PATH)
+      .send({ ...input, email: ` ${input.email.toUpperCase()} ` })
+      .expect(201);
+    const { id } = created.body as RegisteredUserDto;
+    assert.deepEqual(created.body, { id, email: input.email });
+    assert.equal(sendText.mock.callCount(), 1);
+    const [email] = sendText.mock.calls[0].arguments;
+    assert.equal(email.to, input.email);
+    const link = email.text
+      .split("\n")
+      .find((line) => line.startsWith("https://"));
+    assert.ok(link);
+    const token = new URL(link).searchParams.get("token");
+    assert.ok(token);
+    const [storedToken] = await database.db
+      .select()
+      .from(accountConfirmationTokens)
+      .where(eq(accountConfirmationTokens.userId, id));
+    assert.equal(
+      storedToken.tokenHash,
+      createHash("sha256").update(token).digest("hex"),
+    );
+
+    await server.post("/api/auth/confirm").send({ token }).expect(204);
+    const [account] = await database.db
+      .select()
+      .from(users)
+      .where(eq(users.id, id));
+    assert.equal(account.confirmed, true);
+  });
+
+  it("conserve le compte et l'empreinte si l'envoi SMTP échoue", async (context) => {
+    const warn = context.mock.method(Logger.prototype, "warn", () => undefined);
+    const input = registration("HttpSmtpFailure");
+    sendText.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error("Détail SMTP sensible factice")),
+    );
+    const created = await request(app.getHttpServer())
+      .post(REGISTER_PATH)
+      .send(input)
+      .expect(201);
+    const { id } = created.body as RegisteredUserDto;
+    assert.deepEqual(created.body, { id, email: input.email });
+    const [account] = await database.db
+      .select()
+      .from(users)
+      .where(eq(users.id, id));
+    assert.equal(account.confirmed, false);
+    const tokens = await database.db
+      .select()
+      .from(accountConfirmationTokens)
+      .where(eq(accountConfirmationTokens.userId, id));
+    assert.equal(tokens.length, 1);
+    assert.equal(sendText.mock.callCount(), 1);
+    assert.deepEqual(
+      warn.mock.calls.map(({ arguments: args }) => args),
+      [["Impossible d’envoyer la confirmation après inscription."]],
+    );
+  });
 
   it("crée un compte non confirmé avec un hash Argon2id vérifiable et la locale choisie", async () => {
     for (const locale of ["fr", "en"] as const) {
@@ -267,6 +349,7 @@ describe("Inscription locale sur PostgreSQL", () => {
       .where(eq(users.id, body.id));
     assert.ok(initial);
     const before = await database.db.select({ total: count() }).from(users);
+    assert.equal(sendText.mock.callCount(), 1);
 
     await server
       .post(REGISTER_PATH)
@@ -288,6 +371,7 @@ describe("Inscription locale sur PostgreSQL", () => {
       .expect(400)
       .expect({ code: "VALIDATION_ERROR", message: "Invalid request" });
 
+    assert.equal(sendText.mock.callCount(), 1);
     assert.deepEqual(
       await database.db.select({ total: count() }).from(users),
       before,

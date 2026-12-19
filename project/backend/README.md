@@ -162,8 +162,10 @@ Le script construit l’image finale Node.js 22 Alpine et lance les services
 NestJS avec `NODE_ENV=test`. Il envoie un email fictif avec Nodemailer à
 une instance Mailpit sur un réseau Docker interne. Il vérifie le
 destinataire, le sujet, l’encodage du lien et la mention des 24 heures
-via l’API de Mailpit. Aucun port n’est publié et les conteneurs, le réseau
-et le tag de l’image de test sont retirés à la fin.
+via l’API de Mailpit. Il applique aussi les migrations sur un PostgreSQL 16
+temporaire, inscrit un compte via HTTP et utilise le jeton reçu par email
+pour le confirmer. Aucun port n’est publié. Les conteneurs, les données
+PostgreSQL de test, le réseau et les tags de test sont retirés à la fin.
 
 ## Hachage des mots de passe
 
@@ -197,8 +199,16 @@ Exemple de corps de réponse HTTP 201 :
 
 Le DTO retire les espaces externes de l'email et du nom d'utilisateur.
 L'email est mis en minuscules ; le nom d'utilisateur conserve sa casse.
-Le mot de passe est transmis tel quel au hachage. Le compte reste non
-confirmé. La confirmation par email sera implémentée dans U5.
+Le mot de passe est transmis tel quel au hachage. Une fois le compte non
+confirmé enregistré, le serveur émet un jeton et conserve uniquement son
+empreinte. Il attend ensuite la réponse du relais SMTP, hors transaction
+PostgreSQL, selon les délais du transport existant. L’envoi utilise
+l’adresse normalisée, sans file d’attente ni nouvelle tentative automatique.
+
+Si l’émission du jeton ou l’envoi échoue, le serveur émet un avertissement
+générique et répond toujours `201` avec `{ id, email }`. Le compte reste
+non confirmé. Le renvoi du lien, prévu au lot 4C, permettra de reprendre
+la confirmation.
 
 | HTTP | Code               | Cas                                             |
 | ---- | ------------------ | ----------------------------------------------- |

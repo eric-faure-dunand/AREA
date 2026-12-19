@@ -2,11 +2,14 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { HttpException } from "@nestjs/common";
+import { setImmediate } from "node:timers/promises";
+import { HttpException, Logger } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { DrizzleQueryError } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { users } from "../../db/schema";
+import { AccountConfirmationService } from "../../src/auth/accountConfirmation.service";
+import { AccountConfirmationEmailService } from "../../src/auth/accountConfirmationEmail.service";
 import { AuthModule } from "../../src/auth/auth.module";
 import { AuthService } from "../../src/auth/auth.service";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
@@ -23,6 +26,7 @@ const INPUT = Object.assign(new RegisterDto(), {
 });
 const HASH = "hash-factice";
 const REGISTERED_USER = { id: "uuid-factice", email: INPUT.email };
+const TOKEN = "jeton-factice";
 
 function databaseError(code: string, constraint?: string): DrizzleQueryError {
   const cause = new DatabaseError("Détail PostgreSQL factice", 0, "error");
@@ -59,6 +63,12 @@ describe("AuthService.register", () => {
   const insert = mock.fn<(table: typeof users) => { values: typeof values }>(
     () => ({ values }),
   );
+  const issue = mock.fn<AccountConfirmationService["issue"]>(() =>
+    Promise.resolve(TOKEN),
+  );
+  const send = mock.fn<AccountConfirmationEmailService["send"]>(() =>
+    Promise.resolve(),
+  );
 
   beforeEach(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
@@ -66,13 +76,17 @@ describe("AuthService.register", () => {
       .useValue({ db: { insert } })
       .overrideProvider(PasswordService)
       .useValue({ hash })
+      .overrideProvider(AccountConfirmationService)
+      .useValue({ issue })
+      .overrideProvider(AccountConfirmationEmailService)
+      .useValue({ send })
       .compile();
     service = moduleRef.get(AuthService);
   });
 
   afterEach(async () => {
     await moduleRef.close();
-    for (const method of [hash, insert, values, returning]) {
+    for (const method of [hash, insert, values, returning, issue, send]) {
       method.mock.resetCalls();
     }
   });
@@ -115,7 +129,58 @@ describe("AuthService.register", () => {
       );
       await expectError(service.register(INPUT), 409, code, message);
     }
+    assert.equal(issue.mock.callCount(), 0);
+    assert.equal(send.mock.callCount(), 0);
   });
+
+  it("attend la persistance, puis l'émission et l'envoi à l'adresse retournée par la base", async () => {
+    const storedUser = { ...REGISTERED_USER, email: "stored@example.test" };
+    const steps: string[] = [];
+    returning.mock.mockImplementationOnce(async () => {
+      await setImmediate();
+      steps.push("persisted");
+      return [storedUser];
+    });
+    issue.mock.mockImplementationOnce(async () => {
+      await setImmediate();
+      steps.push("issued");
+      return TOKEN;
+    });
+    send.mock.mockImplementationOnce(async () => {
+      await setImmediate();
+      steps.push("sent");
+    });
+
+    assert.deepEqual(await service.register(INPUT), storedUser);
+    assert.deepEqual(steps, ["persisted", "issued", "sent"]);
+    assert.deepEqual(issue.mock.calls[0].arguments, [storedUser.id]);
+    assert.deepEqual(send.mock.calls[0].arguments, [storedUser.email, TOKEN]);
+  });
+
+  for (const failure of ["issue", "missing", "send"] as const) {
+    it(`préserve le succès et journalise un avertissement générique (${failure})`, async (context) => {
+      const warn = context.mock.method(
+        Logger.prototype,
+        "warn",
+        () => undefined,
+      );
+      const error = new Error(`${TOKEN} ${INPUT.email} ${INPUT.password}`);
+      if (failure === "issue") {
+        issue.mock.mockImplementationOnce(() => Promise.reject(error));
+      } else if (failure === "missing") {
+        issue.mock.mockImplementationOnce(() => Promise.resolve(null));
+      } else {
+        send.mock.mockImplementationOnce(() => Promise.reject(error));
+      }
+
+      assert.deepEqual(await service.register(INPUT), REGISTERED_USER);
+      assert.equal(send.mock.callCount(), failure === "send" ? 1 : 0);
+      assert.deepEqual(
+        warn.mock.calls.map(({ arguments: args }) => args),
+        [["Impossible d’envoyer la confirmation après inscription."]],
+      );
+    });
+  }
 
   it("masque les contraintes inconnues et les erreurs techniques PostgreSQL", async () => {
     for (const error of [

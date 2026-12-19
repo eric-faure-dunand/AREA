@@ -17,9 +17,14 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle, NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate as migratePostgres } from "drizzle-orm/node-postgres/migrator";
 import { DatabaseError, Pool } from "pg";
-import { externalIdentities, users } from "../../db/schema";
+import {
+  accountConfirmationTokens,
+  externalIdentities,
+  users,
+} from "../../db/schema";
 
 const MIGRATIONS_FOLDER = "db/migrations";
+const EXPIRES_AT = new Date("2030-01-02T03:04:05.678+02:00");
 
 function isConstraintViolation(code: string, constraint: string) {
   return (error: unknown): boolean =>
@@ -100,24 +105,34 @@ describe("Migration des comptes PostgreSQL", () => {
       const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
         entries: { tag: string }[];
       };
-      const firstMigration = journal.entries[0];
+      const [firstMigration, localeMigration] = journal.entries;
       assert.equal(
         firstMigration.tag,
         "0000_account_and_external_identity_schema",
       );
-      const initialSql = `${firstMigration.tag}.sql`;
+      assert.equal(localeMigration.tag, "0001_account_locale");
       await mkdir(join(initialMigrations, "meta"));
-      await copyFile(
-        join(MIGRATIONS_FOLDER, initialSql),
-        join(initialMigrations, initialSql),
-      );
-      await writeFile(
-        join(initialMigrations, "meta", "_journal.json"),
-        JSON.stringify({ ...journal, entries: [firstMigration] }),
-      );
-      await migratePostgres(drizzle(upgradePool), {
-        migrationsFolder: initialMigrations,
-      });
+
+      async function applyHistoricalMigrations(
+        entries: typeof journal.entries,
+      ): Promise<void> {
+        for (const { tag } of entries) {
+          const fileName = `${tag}.sql`;
+          await copyFile(
+            join(MIGRATIONS_FOLDER, fileName),
+            join(initialMigrations, fileName),
+          );
+        }
+        await writeFile(
+          join(initialMigrations, "meta", "_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        await migratePostgres(drizzle(upgradePool), {
+          migrationsFolder: initialMigrations,
+        });
+      }
+
+      await applyHistoricalMigrations([firstMigration]);
 
       await upgradePool.query(
         `INSERT INTO users (email, username, password_hash, confirmed)
@@ -145,7 +160,7 @@ describe("Migration des comptes PostgreSQL", () => {
       assert.equal(identitiesBefore.length, 1);
       assert.ok(usersBefore.every((user) => !Object.hasOwn(user, "locale")));
 
-      migrate(upgradeUrl.href);
+      await applyHistoricalMigrations([firstMigration, localeMigration]);
 
       const { rows: usersAfter } = await upgradePool.query<
         Record<string, unknown>
@@ -158,10 +173,142 @@ describe("Migration des comptes PostgreSQL", () => {
         usersBefore.map((user) => ({ ...user, locale: null })),
       );
       assert.deepEqual(identitiesAfter, identitiesBefore);
+
+      const {
+        rows: [beforeConfirmation],
+      } = await upgradePool.query<{ relation: string | null }>(
+        "SELECT to_regclass('public.account_confirmation_tokens') AS relation",
+      );
+      assert.equal(beforeConfirmation.relation, null);
+      const {
+        rows: [localAccount],
+      } = await upgradePool.query<Record<string, unknown>>(
+        "UPDATE users SET locale = $1 WHERE username = $2 RETURNING *",
+        ["fr", "local"],
+      );
+      migrate(upgradeUrl.href);
+
+      const upgraded = drizzle(upgradePool);
+      assert.deepEqual(
+        (await upgradePool.query("SELECT * FROM users ORDER BY username")).rows,
+        [localAccount, usersAfter[1]],
+      );
+      assert.deepEqual(
+        (
+          await upgradePool.query(
+            "SELECT * FROM external_identities ORDER BY id",
+          )
+        ).rows,
+        identitiesBefore,
+      );
+      assert.deepEqual(
+        await upgraded.select().from(accountConfirmationTokens),
+        [],
+      );
     } finally {
       await upgradePool.end();
       await rm(initialMigrations, { recursive: true, force: true });
     }
+  });
+
+  it("stocke l'empreinte et les dates du jeton sans colonne de jeton brut", async () => {
+    const user = await createLocalUser("jeton-confirmation");
+    const tokenHash = "a".repeat(64);
+    const [stored] = await db
+      .insert(accountConfirmationTokens)
+      .values({ userId: user.id, tokenHash, expiresAt: EXPIRES_AT })
+      .returning();
+    assert.deepEqual(stored, {
+      userId: user.id,
+      tokenHash,
+      expiresAt: EXPIRES_AT,
+      createdAt: stored.createdAt,
+    });
+    assert.ok(stored.createdAt instanceof Date);
+    const { rows } = await pool.query(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = $1
+       ORDER BY ordinal_position`,
+      ["account_confirmation_tokens"],
+    );
+    assert.deepEqual(rows, [
+      { column_name: "user_id", data_type: "uuid" },
+      { column_name: "token_hash", data_type: "text" },
+      { column_name: "expires_at", data_type: "timestamp with time zone" },
+      { column_name: "created_at", data_type: "timestamp with time zone" },
+    ]);
+  });
+
+  it("interdit un second jeton pour un compte et une empreinte déjà utilisée", async () => {
+    const first = await createLocalUser("jeton-unique");
+    const second = await createLocalUser("autre-jeton");
+    const tokenHash = "b".repeat(64);
+    await db.insert(accountConfirmationTokens).values({
+      userId: first.id,
+      tokenHash,
+      expiresAt: EXPIRES_AT,
+    });
+    await assert.rejects(
+      db
+        .insert(accountConfirmationTokens)
+        .values({
+          userId: first.id,
+          tokenHash: "c".repeat(64),
+          expiresAt: EXPIRES_AT,
+        })
+        .execute(),
+      isConstraintViolation("23505", "pk_account_confirmation_tokens"),
+    );
+    await assert.rejects(
+      db
+        .insert(accountConfirmationTokens)
+        .values({ userId: second.id, tokenHash, expiresAt: EXPIRES_AT })
+        .execute(),
+      isConstraintViolation("23505", "uq_account_confirmation_tokens_hash"),
+    );
+  });
+
+  it("refuse un compte inexistant et une empreinte mal formée", async () => {
+    await assert.rejects(
+      db
+        .insert(accountConfirmationTokens)
+        .values({
+          userId: "00000000-0000-0000-0000-000000000000",
+          tokenHash: "d".repeat(64),
+          expiresAt: EXPIRES_AT,
+        })
+        .execute(),
+      isConstraintViolation("23503", "fk_account_confirmation_tokens_user_id"),
+    );
+    const user = await createLocalUser("empreinte-invalide");
+    await assert.rejects(
+      db
+        .insert(accountConfirmationTokens)
+        .values({
+          userId: user.id,
+          tokenHash: "jeton-brut-factice",
+          expiresAt: EXPIRES_AT,
+        })
+        .execute(),
+      isConstraintViolation("23514", "ck_account_confirmation_tokens_hash"),
+    );
+  });
+
+  it("supprime le jeton avec le compte", async () => {
+    const user = await createLocalUser("jeton-cascade");
+    await db.insert(accountConfirmationTokens).values({
+      userId: user.id,
+      tokenHash: "e".repeat(64),
+      expiresAt: EXPIRES_AT,
+    });
+    await db.delete(users).where(eq(users.id, user.id));
+    assert.deepEqual(
+      await db
+        .select()
+        .from(accountConfirmationTokens)
+        .where(eq(accountConfirmationTokens.userId, user.id)),
+      [],
+    );
   });
 
   it("enregistre les préférences fr, en et NULL", async () => {
@@ -322,6 +469,14 @@ describe("Migration des comptes PostgreSQL", () => {
 
   it("réapplique la commande sans dupliquer la migration ni les données", async () => {
     const user = await createLocalUser("reapplication");
+    const [token] = await db
+      .insert(accountConfirmationTokens)
+      .values({
+        userId: user.id,
+        tokenHash: "f".repeat(64),
+        expiresAt: EXPIRES_AT,
+      })
+      .returning();
     const usersBefore = await db.select({ total: count() }).from(users);
     const identitiesBefore = await db
       .select({ total: count() })
@@ -352,6 +507,13 @@ describe("Migration des comptes PostgreSQL", () => {
     assert.deepEqual(
       await db.select().from(users).where(eq(users.id, user.id)),
       [user],
+    );
+    assert.deepEqual(
+      await db
+        .select()
+        .from(accountConfirmationTokens)
+        .where(eq(accountConfirmationTokens.userId, user.id)),
+      [token],
     );
   });
 });

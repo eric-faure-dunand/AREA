@@ -163,3 +163,37 @@ Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1),
 | PostgreSQL dans la stack | Fait : services `db` et `migrate`, réseau interne, volume `db_data` | #111 |
 | Modules du serveur (comptes, services, workflows, hooks, moteur) | À livrer | #119 à #128 |
 | Déploiement sur un serveur en ligne (HTTPS) | À livrer | Réponse du local manager à [#109](https://github.com/eric-faure-dunand/AREA/issues/109) ([MVP_SCOPE.md](../management/MVP_SCOPE.md)) |
+
+## 7. Déploiement cible du MVP
+
+La cible retenue est un **VPS Linux** exécutant la stack **Docker Compose** de
+l’[ADR-002](decisions/ADR-002-decomposition-en-conteneurs.md). Un proxy HTTPS
+termine TLS avec des certificats **Let’s Encrypt**. Il expose le client web et
+l’accès à l’API via le routage existant. Les ports applicatifs directs et
+PostgreSQL restent privés dans la cible. Le serveur contacte **Brevo** en SMTP
+authentifié et chiffré. Le profil de développement local utilise **Mailpit**.
+[ADR-003](decisions/ADR-003-smtp-transactionnel.md)
+
+Le VPS permet de reprendre les images, les réseaux et les volumes Compose sur
+un hôte unique. Il laisse à l’équipe les mises à jour Linux, les sauvegardes et
+la reprise après panne de l’hôte. Une plateforme de conteneurs managée, comme
+Cloud Run, réduit l’exploitation des serveurs mais demanderait d’adapter la
+persistance et le déploiement des différents services. Kubernetes apporte
+l’orchestration en cluster, avec un coût de configuration disproportionné
+pour ce MVP sur un seul hôte.
+[Docker Compose en production](https://docs.docker.com/compose/how-tos/production/)
+· [Cloud Run](https://docs.cloud.google.com/run/docs/overview/what-is-cloud-run)
+· [Kubernetes](https://kubernetes.io/docs/concepts/overview/)
+
+Let’s Encrypt fournit des certificats publics gratuits et un renouvellement
+automatisable via ACME. Un certificat autosigné demanderait de distribuer une
+racine de confiance aux appareils de test. La terminaison TLS d’une plateforme
+managée réduirait l’administration des certificats, avec une dépendance à
+cette plateforme. Le proxy précis, le client et le challenge ACME, l’hébergeur,
+le domaine et les identifiants restent à définir.
+[Let’s Encrypt](https://letsencrypt.org/about/)
+· [Challenges ACME](https://letsencrypt.org/docs/challenge-types/)
+
+Sources externes consultées le 19/12/2026. La cible décrit une décision
+d’architecture. Le [contrôle de déploiement](../management/DEPLOY_CHECK.md#validation-en-ligne-de-u5-à-faire)
+recense les vérifications à réaliser sur le serveur en ligne.

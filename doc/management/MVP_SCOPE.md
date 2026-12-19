@@ -76,7 +76,7 @@ La documentation est rédigée dans `doc/architecture/ARCHITECTURE.md` (tâche T
 
 **Conséquences :**
 
-- La stack Docker Compose tourne sur un serveur accessible en ligne. L'hébergeur, le nom de domaine et le certificat HTTPS **ne sont pas encore choisis** (voir section 5).
+- La cible documentée le 19/12/2026 est un VPS Linux avec Docker Compose, un proxy HTTPS et des certificats Let’s Encrypt. L’hébergeur, le domaine, le proxy et les paramètres ACME restent à définir. Voir [l’architecture cible](../architecture/ARCHITECTURE.md#7-déploiement-cible-du-mvp) et la section 5.
 - HTTPS est nécessaire : les fournisseurs OAuth2 et OIDC (Google, Discord) n'acceptent comme adresse de retour que `https://` ou `http://localhost`. Les adresses de retour sont donc déclarées avec le nom de domaine du serveur.
 - Le téléphone joint le serveur par son **adresse publique en HTTPS**, saisie dans l'écran de configuration de l'adresse du serveur (M3). Il n'a pas besoin d'être sur le même réseau que le serveur.
 - Les secrets (clé NASA, clients OAuth, clé de chiffrement des jetons) sont fournis au serveur par des variables d'environnement, jamais commités.
@@ -93,7 +93,7 @@ La documentation est rédigée dans `doc/architecture/ARCHITECTURE.md` (tâche T
 
 - Création et confirmation de compte, connexion locale et connexion avec Google (OIDC) sont au MVP : tâches U1 à U12 de [ACCOUNT_AUTH_TASKS.md](../Backend/tasks/ACCOUNT_AUTH_TASKS.md), et M6 à M8 côté mobile.
 - Le workflow du MVP appartient à un utilisateur authentifié ([#121](https://github.com/eric-faure-dunand/AREA/issues/121)).
-- L'email de confirmation doit pouvoir partir depuis le serveur en ligne : un service d'envoi d'emails est à prévoir, la boîte de test locale (Mailpit) ne suffisant plus pour la démonstration.
+- L’email de confirmation doit pouvoir partir depuis le serveur en ligne. L’[ADR-003](../architecture/decisions/ADR-003-smtp-transactionnel.md) retient Brevo comme relais cible et conserve Mailpit pour le développement. L’envoi depuis le serveur en ligne reste à valider.
 
 ## 4. Décision par issue
 
@@ -116,9 +116,9 @@ Ces points découlent des réponses mais n'ont pas encore de décision ni de res
 | Point | Pourquoi | Responsable |
 |---|---|---|
 | Choisir l'hébergeur du serveur en ligne | Q4 : aucun hébergeur n'est choisi | _à désigner_ |
-| Nom de domaine et certificat HTTPS | Adresses de retour OAuth2 et OIDC, accès depuis le téléphone | _à désigner_ |
+| Nom de domaine et certificat HTTPS | Domaine à choisir, certificats Let’s Encrypt à émettre et renouvellement à vérifier. Adresses de retour OAuth2 et OIDC, accès depuis le téléphone | _à désigner_ |
 | Déploiement de la stack sur le serveur et gestion des secrets | Variables d'environnement, base non exposée | _à désigner_ |
-| Service d'envoi des emails de confirmation | Q5 : la boîte de test locale ne suffit pas en ligne | _à désigner_ |
+| Mise en service des emails de confirmation | Q5 : Brevo retenu, identifiants et authentification du domaine à configurer, envoi réel à valider | _à désigner_ |
 | Charge du Sprint 3 | Mobile sur tout le parcours, serveur en ligne et OIDC s'ajoutent au MVP | À revoir au sprint planning |
 
 Une issue est à créer pour chacun de ces points, rattachée à [#99](https://github.com/eric-faure-dunand/AREA/issues/99).

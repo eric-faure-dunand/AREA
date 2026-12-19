@@ -49,3 +49,45 @@ Le serveur et le client web ont été démarrés avec `docker compose up -d serv
 | `docker compose down` | Stack arrêtée | _à compléter_ |
 
 À noter aussi : date, membre, système, versions de Docker et de Compose, durée du premier lancement, et tout écart avec le README (corrigé dans la même PR).
+
+## Validation en ligne de U5 à faire
+
+La [cible MVP](../architecture/ARCHITECTURE.md#7-déploiement-cible-du-mvp)
+associe un VPS Linux, la stack Compose et un proxy HTTPS avec Let’s Encrypt.
+L’[ADR-003](../architecture/decisions/ADR-003-smtp-transactionnel.md) retient
+Brevo. La revue locale avec Mailpit est acquise. Les contrôles ci-dessous
+restent à exécuter sur l’environnement déployé.
+
+- [ ] Choisir l’hébergeur, le domaine, le proxy et le client ACME avec
+  l’équipe. Configurer le DNS, vérifier l’émission et le renouvellement du
+  certificat ainsi que l’accès HTTPS depuis un navigateur externe.
+- [ ] Vérifier que le proxy relaie le web et l’API, que PostgreSQL et les
+  ports applicatifs directs restent privés et que le profil Mailpit est
+  désactivé sur le serveur en ligne. Restreindre les ports hôte 8080 et
+  8081 publiés par la stack standard dans la configuration de déploiement.
+- [ ] Vérifier **SEC-2** avec un marqueur fictif dans les journaux
+  d’accès et d’erreurs de nginx et du proxy HTTPS externe, y compris les
+  redirections et réponses d’erreur. Le fragment a passé cette vérification
+  localement. Vérifier également que les journaux, traces et outils
+  d’observabilité excluent le corps de `POST /api/auth/confirm`.
+- [ ] Authentifier le domaine expéditeur selon les instructions Brevo,
+  configurer l’adresse d’envoi et injecter les identifiants SMTP hors du
+  dépôt. Vérifier depuis le conteneur le DNS, l’egress SMTP, TLS et
+  l’authentification avec les
+  [variables existantes](../../project/backend/README.md#brevo-en-production).
+- [ ] Sur une boîte de test autorisée, vérifier la réception via Brevo,
+  le classement du message, le lien HTTPS, la confirmation, le refus du
+  rejeu et le renvoi. Consigner le résultat sans copier le jeton ni le message.
+- [ ] Vérifier dans le message livré si Brevo réécrit le lien, et si le client
+  mail conserve le fragment jusqu’à AREA. Confirmer avec Brevo comment désactiver
+  le suivi et la réécriture des liens pour l’envoi transactionnel SMTP
+  retenu. La documentation consultée le 19/12/2026 décrit l’anonymisation
+  des clics, qui conserve des mesures, et un réglage de suivi par contact
+  applicable au SMTP. Elle ne confirme pas une désactivation de la réécriture
+  par message SMTP. Aucun en-tête spécifique à Brevo n’est utilisé.
+  [Réécriture des liens](https://help.brevo.com/hc/en-us/articles/209421325-Why-is-the-URL-of-my-links-different-from-what-I-have-chosen)
+  · [Suivi par contact](https://help.brevo.com/hc/en-us/articles/37114679474706-About-email-tracking-pixels-and-the-CNIL-recommendation-in-Brevo)
+  · [Anonymisation](https://help.brevo.com/hc/en-us/articles/11643306229906-Can-I-anonymize-the-tracking-of-opens-and-clicks-for-my-emails)
+- [ ] Suivre la traduction des emails dans
+  [L11](../Frontend/tasks/ACCESSIBILITY_I18N_TASKS.md) et transmettre à
+  Florent les deux écarts web répertoriés dans l’ADR-003.

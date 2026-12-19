@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { simulateAnonymousVisitor, tabTo } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
@@ -49,10 +49,61 @@ test("a visitor creates an account", async ({ page }) => {
 });
 
 test("the confirmation link confirms the account", async ({ page }) => {
-  await page.goto("/confirm?token=abc123");
+  let confirmations = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/auth/confirm"
+    ) {
+      confirmations += 1;
+    }
+  });
+  await page.goto("/confirm#token=abc123");
 
   await expect(page.getByText("Votre compte est confirmé.")).toBeVisible();
+  await expect(page).toHaveURL(/\/confirm$/);
+  expect(confirmations).toBe(1);
 });
+
+for (const timing of ["before", "after"] as const) {
+  test(`opening another confirmation link in the same tab (${timing})`, async ({
+    page,
+  }) => {
+    const requests: Route[] = [];
+    await page.route("**/api/auth/confirm", (route) => {
+      requests.push(route);
+    });
+    await page.goto("/confirm#token=first");
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(page).toHaveURL(/\/confirm$/);
+    const first = requests[0];
+    expect(first).toBeDefined();
+    const confirmed = page.getByText("Votre compte est confirmé.");
+    if (timing === "before") {
+      await first.fulfill({ status: 204 });
+      await expect(confirmed).toBeVisible();
+    }
+
+    await page.evaluate(() => {
+      window.location.hash = "token=second";
+    });
+    await expect.poll(() => requests.length).toBe(2);
+    await expect(page).toHaveURL(/\/confirm$/);
+    await expect(page.getByRole("status")).toHaveText(/confirmation.*cours/i);
+    await expect(confirmed).toHaveCount(0);
+    const second = requests[1];
+    expect(second).toBeDefined();
+    await second.fulfill({ status: 400, json: { code: "TOKEN_EXPIRED" } });
+    const expired = page.getByText("Ce lien de confirmation a expiré.");
+    await expect(expired).toBeVisible();
+    if (timing === "after") {
+      await first.fulfill({ status: 204 });
+      await page.waitForLoadState("networkidle");
+    }
+    await expect(expired).toBeVisible();
+    expect(requests).toHaveLength(2);
+  });
+}
 
 test("the language choice translates the page and is kept", async ({
   page,

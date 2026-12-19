@@ -150,6 +150,21 @@ identifiants et un certificat valide. Les délais sont de cinq secondes
 pour DNS, la connexion et la salutation SMTP, et de dix secondes pour
 l’inactivité du socket.
 
+### Test d’intégration de l’email de confirmation
+
+Depuis la racine du dépôt, avec Docker démarré :
+
+```bash
+sh project/backend/test/testConfirmationMailpit.sh
+```
+
+Le script construit l’image finale Node.js 22 Alpine et lance les services
+NestJS avec `NODE_ENV=test`. Il envoie un email fictif avec Nodemailer à
+une instance Mailpit sur un réseau Docker interne. Il vérifie le
+destinataire, le sujet, l’encodage du lien et la mention des 24 heures
+via l’API de Mailpit. Aucun port n’est publié et les conteneurs, le réseau
+et le tag de l’image de test sont retirés à la fin.
+
 ## Hachage des mots de passe
 
 `PasswordModule` exporte `PasswordService` pour l'inscription locale (U4)

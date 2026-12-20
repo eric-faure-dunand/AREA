@@ -45,6 +45,22 @@ docker run -p 8080:8080 -e API_UPSTREAM=http://server:3000 area-web
 
 nginx sert le build sur le port 8080, sans droits root, avec une CSP stricte, et relaie `/api/` et `/about.json` vers `API_UPSTREAM` (par défaut `http://server:3000`). Le nom est résolu par le DNS de Docker au moment de la requête : le conteneur démarre même si le serveur n'est pas encore lancé. L'entrée dans le Docker Compose du projet sera ajoutée avec le socle Compose (D2, [#114](https://github.com/eric-faure-dunand/AREA/issues/114)).
 
+Le journal d’accès nginx écrit en JSON sur la sortie standard. Il contient
+la méthode, le chemin demandé sans les paramètres, le statut et la durée
+en secondes. Une navigation vers `/confirm?token=…` reste identifiée comme
+`/confirm` même lorsque nginx sert `index.html`. Le format exclut les
+en-têtes de requête, dont `Referer` et `User-Agent`. Le test Docker injecte
+un marqueur fictif dans ces deux en-têtes et dans le paramètre de l’URL.
+
+Ce format s’applique au journal d’accès du conteneur. Un test local avec
+un amont indisponible (HTTP 502) a confirmé que le journal d’erreurs nginx
+peut encore inclure l’URI d’origine et ses paramètres. Les nouveaux liens
+utilisent `/confirm#token=…`. Le test Docker provoque un `500` sur ce lien
+et vérifie que le diagnostic d’erreur subsiste sans le marqueur. Le client
+retire le fragment de l’adresse après lecture et envoie le jeton dans le
+corps du POST. La journalisation au proxy HTTPS externe, notamment celle
+des corps HTTP, reste à vérifier sur l’environnement déployé.
+
 ## Organisation du code
 
 | Dossier           | Contenu                                                                                         |

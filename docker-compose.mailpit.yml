@@ -1,0 +1,22 @@
+# Surcharge locale uniquement, à combiner avec le profil dev.
+services:
+  server:
+    ports: !override
+      - "127.0.0.1:8080:3000"
+    environment:
+      NODE_ENV: development
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      SMTP_REQUIRE_TLS: "false"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      MAIL_FROM: sender@example.test
+      WEB_ORIGIN: http://127.0.0.1:8081
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  client_web:
+    ports: !override
+      - "127.0.0.1:8081:8080"

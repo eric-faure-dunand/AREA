@@ -27,4 +27,4 @@ trap 'exit 1' HUP INT TERM
 ./node_modules/.bin/tsc -p tsconfig.json
 AREA_TEST_POSTGRES_SOCKET="$TEST_DIR" node --test \
   dist/test/db/schema.integration.js dist/test/database/database.integration.js \
-  dist/test/auth/auth.integration.js
+  dist/test/auth/auth.integration.js dist/test/auth/accountConfirmation.integration.js

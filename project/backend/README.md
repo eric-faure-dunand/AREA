@@ -125,6 +125,114 @@ IPv4. Laisser ce profil désactivé sur le serveur du MVP.
 
 Pour arrêter la boîte locale, utiliser `docker compose stop mailpit`.
 
+### Transport SMTP du backend
+
+Le service de confirmation utilise `WEB_ORIGIN` pour construire le lien
+vers `/confirm`. Renseigner une origine seule, par exemple
+`http://127.0.0.1:8081` en développement. En production, utiliser une
+origine HTTPS.
+
+`MailModule` exporte `MailService.sendText({ to, subject, text })`.
+Le transport est créé au premier envoi et réutilisé. Un envoi qui se
+termine avec succès indique que le relais SMTP a accepté le message.
+
+| Variable                     | Configuration                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`, `SMTP_PORT`     | Hôte et port du relais. Pour Mailpit, utiliser `mailpit:1025` depuis Compose ou `127.0.0.1:1025` depuis l’hôte. |
+| `MAIL_FROM`                  | Adresse d’expédition seule, sans nom d’affichage.                                                               |
+| `SMTP_SECURE`                | `true` pour TLS direct. La valeur par défaut est `false`.                                                       |
+| `SMTP_REQUIRE_TLS`           | `true` pour exiger STARTTLS. La valeur par défaut est `false`.                                                  |
+| `SMTP_USER`, `SMTP_PASSWORD` | À renseigner ensemble pour un relais authentifié. Mailpit fonctionne sans ces variables.                        |
+| `WEB_ORIGIN`                 | Origine publique du client web, sans chemin, paramètres ni fragment. HTTPS en production.                       |
+
+Le service `server` dans `docker-compose.yml` reçoit ces variables depuis
+l’environnement Compose, par exemple via un fichier établi à partir de
+`.env.example`. La stack standard conserve `NODE_ENV=production`. Une
+configuration SMTP absente ou invalide fait échouer l’envoi sans empêcher
+le démarrage du serveur. En production, le service exige des identifiants,
+TLS direct ou STARTTLS obligatoire, et un certificat valide. Les délais sont de cinq secondes
+pour DNS, la connexion et la salutation SMTP, et de dix secondes pour
+l’inactivité du socket.
+
+### Brevo en production
+
+Brevo est le relais cible décrit dans l’[ADR-003](../../doc/architecture/decisions/ADR-003-smtp-transactionnel.md).
+Le paramétrage suivant réutilise le transport SMTP générique de Nodemailer.
+Le port 465 correspond au TLS direct. Renseigner les valeurs propres au
+déploiement hors du dépôt, garder `NODE_ENV=production` et utiliser la stack
+Compose standard.
+
+| Variable           | Valeur cible                                                              |
+| ------------------ | ------------------------------------------------------------------------- |
+| `SMTP_HOST`        | `smtp-relay.brevo.com`                                                    |
+| `SMTP_PORT`        | `465`                                                                     |
+| `SMTP_SECURE`      | `true`                                                                    |
+| `SMTP_REQUIRE_TLS` | `false` en TLS direct, car le chiffrement est établi dès la connexion     |
+| `SMTP_USER`        | Identifiant SMTP fourni par Brevo                                         |
+| `SMTP_PASSWORD`    | Clé SMTP Brevo                                                            |
+| `MAIL_FROM`        | Adresse d’expédition validée sur le domaine authentifié                   |
+| `WEB_ORIGIN`       | Origine HTTPS publique du client web, sans chemin, paramètres ni fragment |
+
+Brevo utilise une clé SMTP distincte de la clé API. La sortie TCP vers le
+relais, l’authentification, le certificat SMTP et la réception doivent être
+vérifiés depuis le serveur déployé. L’hébergeur, le domaine et les identifiants
+restent à définir. Les [contrôles en ligne](../../doc/management/DEPLOY_CHECK.md#validation-en-ligne-de-u5-à-faire)
+sont encore à réaliser.
+[Configuration SMTP Brevo](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
+· [Ports et chiffrement](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525)
+(consultés le 19/12/2026).
+
+### Mailpit avec le serveur de la stack
+
+Depuis la racine du dépôt, utiliser le fichier `docker-compose.mailpit.yml`
+avec le profil `dev` et un plugin Compose prenant en charge `!override`.
+La surcharge règle le serveur local en mode développement et fixe les
+paramètres SMTP fictifs pour Mailpit. Les ports du serveur, du web et de
+Mailpit sont liés à la boucle locale IPv4.
+
+```bash
+test_env=$(mktemp)
+test_project="area-mailpit-$(basename "$test_env" | tr '[:upper:].' '[:lower:]-')"
+printf 'DB_ADMIN_PASSWORD=test-admin\nDB_SERVER_PASSWORD=test-server\n' > "$test_env"
+
+compose_mailpit() {
+  docker compose -p "$test_project" --env-file "$test_env" \
+    -f docker-compose.yml -f docker-compose.mailpit.yml --profile dev "$@"
+}
+
+compose_mailpit up -d --build server
+curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8025/api/v1/messages >/dev/null
+curl -fsS http://127.0.0.1:8080/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"compose@example.test","username":"ComposeTest","password":"Mot de passe fictif","locale":"fr"}'
+```
+
+Le compte fictif doit recevoir un email dans [Mailpit](http://127.0.0.1:8025).
+Pour lancer aussi le client web et le build Android, omettre `server` dans
+la commande `up`. Pour supprimer ce projet de test et ses volumes uniquement,
+exécuter `compose_mailpit down --volumes` puis `rm "$test_env"`.
+Utiliser uniquement le fichier Compose standard pour le déploiement.
+
+### Test d’intégration de l’email de confirmation
+
+Depuis la racine du dépôt, avec Docker démarré :
+
+```bash
+sh project/backend/test/testConfirmationMailpit.sh
+```
+
+Le script construit l’image finale Node.js 22 Alpine et lance les services
+NestJS avec `NODE_ENV=test`. Il envoie un email fictif avec Nodemailer à
+une instance Mailpit sur un réseau Docker interne. Il vérifie le
+destinataire, le sujet, l’encodage du lien et la mention des 24 heures
+via l’API de Mailpit. Il applique aussi les migrations sur un PostgreSQL 16
+temporaire, inscrit un compte via HTTP et utilise le jeton reçu par email
+pour le confirmer. Il vérifie aussi le renvoi par SMTP, le délai de
+renouvellement et l’invalidation de l’ancien lien. Aucun port n’est publié.
+Les conteneurs, les données
+PostgreSQL de test, le réseau et les tags de test sont retirés à la fin.
+
 ## Hachage des mots de passe
 
 `PasswordModule` exporte `PasswordService` pour l'inscription locale (U4)
@@ -157,8 +265,16 @@ Exemple de corps de réponse HTTP 201 :
 
 Le DTO retire les espaces externes de l'email et du nom d'utilisateur.
 L'email est mis en minuscules ; le nom d'utilisateur conserve sa casse.
-Le mot de passe est transmis tel quel au hachage. Le compte reste non
-confirmé. La confirmation par email sera implémentée dans U5.
+Le mot de passe est transmis tel quel au hachage. Une fois le compte non
+confirmé enregistré, le serveur émet un jeton et conserve uniquement son
+empreinte. Il attend ensuite la réponse du relais SMTP, hors transaction
+PostgreSQL, selon les délais du transport existant. L’envoi utilise
+l’adresse normalisée, sans file d’attente ni nouvelle tentative automatique.
+
+Si l’émission du jeton ou l’envoi échoue, le serveur émet un avertissement
+générique et répond toujours `201` avec `{ id, email }`. Le compte reste
+non confirmé. `POST /api/auth/confirm/resend` permet de reprendre la
+confirmation.
 
 | HTTP | Code               | Cas                                             |
 | ---- | ------------------ | ----------------------------------------------- |
@@ -175,6 +291,49 @@ volumineux reçoit `413`.
 Depuis `project/backend`, lancer `npm test` pour les tests backend et
 `sh test/db/testPostgres.sh` pour les tests sur PostgreSQL 16 isolé,
 dont le parcours HTTP complet et les inscriptions concurrentes.
+
+## Confirmation du compte
+
+`POST /api/auth/confirm` est une route publique. Le corps JSON doit contenir
+uniquement `token`, une chaîne non vide transmise telle quelle au service.
+Un jeton valide confirme le compte et est consommé dans la même transaction.
+La réponse est alors `204` sans corps.
+
+Un corps invalide ou un JSON mal formé renvoie `400 VALIDATION_ERROR`.
+Un jeton inconnu ou déjà utilisé renvoie `400 TOKEN_INVALID`, et un jeton
+expiré renvoie `400 TOKEN_EXPIRED`. Un échec technique renvoie
+`500 INTERNAL_ERROR` sans détail interne.
+
+Le service de renvoi s’applique aux comptes locaux non confirmés disposant
+d’un hash de mot de passe. Sous le verrou du compte, il utilise l’heure
+PostgreSQL et la date de création du jeton pour attendre au moins
+60 secondes entre deux émissions. En l’absence de jeton, il peut émettre
+immédiatement. Une demande prématurée conserve le jeton actif. Un
+renouvellement invalide l’ancien lien et conserve uniquement l’empreinte
+du nouveau jeton, valable 24 heures.
+
+L’émission initiale conserve un jeton déjà créé par un renvoi concurrent.
+Si la confirmation obtient le verrou en premier, un renvoi ultérieur ne
+peut plus émettre de jeton.
+
+`POST /api/auth/confirm/resend` accepte un corps JSON contenant seulement
+`email`, normalisé comme lors de l’inscription. La route répond `202`
+sans corps dès que la demande entre dans la file, avant toute recherche
+du compte. Le même statut vaut pour une adresse inconnue, un compte
+inéligible ou une demande prématurée. Un corps invalide ou un JSON mal
+formé renvoie `400 VALIDATION_ERROR`. Une file saturée renvoie
+`500 INTERNAL_ERROR` indépendamment de l’adresse.
+
+La file en mémoire traite les demandes dans l’ordre et contient au plus
+32 demandes, traitement en cours inclus. Les demandes en attente peuvent
+être perdues au redémarrage du processus. Les échecs après acceptation sont
+journalisés sans données sensibles. Si SMTP échoue après renouvellement,
+l’ancien lien reste invalide et une nouvelle demande est possible après
+le délai de 60 secondes.
+
+`npm test` vérifie le DTO et la route HTTP. `sh test/db/testPostgres.sh`
+vérifie la confirmation et la consommation du jeton sur PostgreSQL 16 isolé,
+y compris lorsque deux requêtes arrivent en parallèle.
 
 ## Organisation
 

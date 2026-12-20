@@ -19,7 +19,7 @@ describe("ConfirmPage", () => {
         ? emptyResponse()
         : anonymousResponder(call),
     );
-    await renderAppAt("/confirm?token=abc123");
+    await renderAppAt("/confirm#token=abc123");
 
     expect(await screen.findByText("Votre compte est confirmé.")).toBeVisible();
     const confirmCalls = calls.filter(
@@ -37,7 +37,7 @@ describe("ConfirmPage", () => {
         ? jsonResponse({ code: "TOKEN_EXPIRED" }, 400)
         : anonymousResponder(call),
     );
-    await renderAppAt("/confirm?token=old");
+    await renderAppAt("/confirm#token=old");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Ce lien de confirmation a expiré.",
@@ -46,14 +46,17 @@ describe("ConfirmPage", () => {
       screen.getByRole("button", { name: "Envoyer un nouveau lien" }),
     ).toBeInTheDocument();
   });
+});
 
-  it("rejects a link without token without calling the server", async () => {
+it.each(["/confirm", "/confirm?token=legacy"])(
+  "rejects %s without calling the server",
+  async (path) => {
     const calls = stubFetch(anonymousResponder);
-    await renderAppAt("/confirm");
+    await renderAppAt(path);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Ce lien de confirmation n’est pas valide.",
     );
     expect(calls.some(({ path }) => path === "/api/auth/confirm")).toBe(false);
-  });
-});
+  },
+);

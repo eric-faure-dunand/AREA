@@ -2,9 +2,29 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import { externalIdentities, users } from "../../db/schema";
+import {
+  accountConfirmationTokens,
+  externalIdentities,
+  users,
+} from "../../db/schema";
 
 describe("Schéma Drizzle des comptes", () => {
+  it("utilise le compte comme clé du jeton et laisse le service fixer l'expiration", () => {
+    const { primaryKeys, uniqueConstraints } = getTableConfig(
+      accountConfirmationTokens,
+    );
+    assert.deepEqual(
+      primaryKeys.map((key) => key.columns.map((column) => column.name)),
+      [["user_id"]],
+    );
+    assert.deepEqual(
+      uniqueConstraints.map((key) => key.columns.map((column) => column.name)),
+      [["token_hash"]],
+    );
+    assert.equal(accountConfirmationTokens.expiresAt.notNull, true);
+    assert.equal(accountConfirmationTokens.expiresAt.hasDefault, false);
+  });
+
   it("déclare la langue du compte comme texte nullable sans valeur par défaut", () => {
     const { checks } = getTableConfig(users);
     assert.equal(users.locale.getSQLType(), "text");

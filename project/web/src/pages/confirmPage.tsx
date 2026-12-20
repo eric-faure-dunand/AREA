@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { confirmAccount, resendConfirmation } from "../api/auth";
 import { FormAlert } from "../components/formAlert";
 import { ResendConfirmationForm } from "../components/resendConfirmationForm";
@@ -14,29 +14,42 @@ type Confirmation =
   | { status: "confirmed" }
   | { status: "failed"; code: string };
 
-function useAccountConfirmation(token: string | null): Confirmation {
-  const [confirmation, setConfirmation] = useState<Confirmation>({
-    status: "pending",
-  });
-  const requestedToken = useRef<string | null>(null);
+function useAccountConfirmation(): Confirmation {
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const token = new URLSearchParams(hash.slice(1)).get("token");
+  const [confirmation, setConfirmation] = useState<Confirmation>(
+    token === null
+      ? { status: "failed", code: MISSING_TOKEN_ERROR }
+      : { status: "pending" },
+  );
+  const activeRequest = useRef<{ token: string } | null>(null);
 
   useEffect(() => {
-    if (token === null || requestedToken.current === token) {
+    if (token === null) {
       return;
     }
-    requestedToken.current = token;
+    // Remplace l'entrée d'historique sans y stocker le jeton.
+    void navigate({ pathname, search, hash: "" }, { replace: true });
+    if (activeRequest.current?.token === token) {
+      return;
+    }
+    const request = { token };
+    activeRequest.current = request;
+    setConfirmation({ status: "pending" });
     void confirmAccount(token).then((result) => {
+      if (activeRequest.current !== request) {
+        return;
+      }
       setConfirmation(
         result.ok
           ? { status: "confirmed" }
           : { status: "failed", code: result.code },
       );
     });
-  }, [token]);
+  }, [navigate, pathname, search, token]);
 
-  return token === null
-    ? { status: "failed", code: MISSING_TOKEN_ERROR }
-    : confirmation;
+  return confirmation;
 }
 
 function ConfirmationResult({ confirmation }: { confirmation: Confirmation }) {
@@ -67,8 +80,7 @@ export function ConfirmPage() {
   const { t } = useTranslation();
   const titleId = useId();
   usePageTitle(t("auth.confirm.title"));
-  const [searchParams] = useSearchParams();
-  const confirmation = useAccountConfirmation(searchParams.get("token"));
+  const confirmation = useAccountConfirmation();
 
   return (
     <section aria-labelledby={titleId}>

@@ -10,6 +10,14 @@ services:
       - "8080:3000"
     environment:
       DATABASE_URL: postgresql://area_server:${DB_SERVER_PASSWORD:?copier .env.example en .env et définir DB_SERVER_PASSWORD}@db:5432/area
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_REQUIRE_TLS: "${SMTP_REQUIRE_TLS:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      WEB_ORIGIN: "${WEB_ORIGIN:-}"
     # Le serveur démarre sur une base prête et migrée. À l'arrêt, Compose suit
     # l'ordre inverse : le serveur s'arrête avant la base.
     depends_on:

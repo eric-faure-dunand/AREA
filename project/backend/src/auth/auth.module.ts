@@ -1,17 +1,27 @@
 import { Module, OnModuleInit } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
 import { AbstractHttpAdapter, HttpAdapterHost } from "@nestjs/core";
 import { INVALID_REQUEST } from "../common/validation/apiValidation.pipe";
 import { DatabaseModule } from "../database/database.module";
+import { MailModule } from "../mail/mail.module";
+import { AccountConfirmationEmailService } from "./accountConfirmationEmail.service";
+import { AccountConfirmationResendService } from "./accountConfirmationResend.service";
+import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { PasswordModule } from "./password/password.module";
 
 /** Fournit la logique métier des comptes et de l'authentification. */
 @Module({
-  imports: [DatabaseModule, PasswordModule],
+  imports: [ConfigModule, DatabaseModule, PasswordModule, MailModule],
   controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService],
+  providers: [
+    AuthService,
+    AccountConfirmationService,
+    AccountConfirmationEmailService,
+    AccountConfirmationResendService,
+  ],
+  exports: [AuthService, AccountConfirmationService],
 })
 export class AuthModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}
@@ -26,7 +36,7 @@ export class AuthModule implements OnModuleInit {
 
     // Nest installe le parseur avant ce hook et son gestionnaire d'erreurs après.
     adapter.use(
-      /^\/api\/auth\/register\/?$/i,
+      /^\/api\/auth\/(?:register|confirm(?:\/resend)?)\/?$/i,
       (
         error: unknown,
         request: { method: string; is(type: string): unknown },

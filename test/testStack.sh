@@ -10,17 +10,20 @@
 #      la base, proprement et vite ;
 #   5. au redémarrage, PostgreSQL n'a rien à récupérer et migrate ne rejoue
 #      aucune migration ;
-#   6. les données survivent à `docker compose down` (volume nommé).
+#   6. les données survivent à `docker compose down` (volume nommé) ;
+#   7. les erreurs de contraintes restent visibles sans credentials, y
+#      compris après recréation du conteneur sur le même volume.
 # Prérequis : Docker (Compose v2), curl, et le port 8080 de l'hôte libre.
 set -eu
 
 cd "$(dirname "$0")/.."
 
 # Projet distinct : les conteneurs et volumes de développement restent intacts.
-PROJECT="area-stack-test"
 SERVICES="db migrate server"
 export DB_ADMIN_PASSWORD="test-admin-password"
 export DB_SERVER_PASSWORD="test-server-password"
+# Aucun relais externe ne doit être utilisé durant l'inscription de test.
+export SMTP_HOST="" WEB_ORIGIN=""
 BASE_URL="http://127.0.0.1:8080"
 REGISTER_BODY='{"email":"stack@example.test","username":"stack","password":"stack-test-password","locale":"fr"}'
 TIMEOUT_SECONDS=120
@@ -29,9 +32,10 @@ TIMEOUT_SECONDS=120
 STOP_MAX_SECONDS=5
 MIGRATION_COUNT=$(find project/backend/db/migrations -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')
 RESPONSE_FILE=$(mktemp)
+PROJECT="area-stack-test-$(basename "$RESPONSE_FILE" | tr '[:upper:].' '[:lower:]-')"
 
 compose() {
-  docker compose --project-name "$PROJECT" "$@"
+  docker compose --env-file /dev/null --project-name "$PROJECT" -f docker-compose.yml "$@"
 }
 
 fail() {
@@ -41,7 +45,7 @@ fail() {
 }
 
 cleanup() {
-  compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+  compose down --volumes --remove-orphans --rmi local >/dev/null 2>&1 || true
   rm -f "$RESPONSE_FILE"
 }
 trap cleanup EXIT
@@ -81,7 +85,81 @@ sql_as_admin() {
     --set=ON_ERROR_STOP=1 --tuples-only --no-align --quiet --command="$1"
 }
 
-cleanup
+# Écrit depuis le conteneur du serveur avec son compte applicatif et Drizzle.
+check_credential_logs() {
+  phase="$1"
+  marker="credential-sec2-factice-$phase"
+  app_output=$(compose exec -T server node - "$phase" "$marker" 2>&1 <<'JS'
+require("reflect-metadata");
+const assert = require("node:assert/strict");
+const { ConfigService } = require("@nestjs/config");
+const { eq, sql } = require("drizzle-orm");
+const { serviceConnections, users } = require("./dist/db/schema");
+const { DatabaseService } = require("./dist/src/database/database.service");
+const { ServiceConnectionsService } = require("./dist/src/serviceConnections/serviceConnections.service");
+
+const [, , phase, marker] = process.argv;
+const database = new DatabaseService(new ConfigService());
+
+async function checkConnections() {
+  try {
+    const db = database.db;
+    const { rows: [identity] } = await db.execute(sql`
+      SELECT current_user AS role, rolsuper,
+        has_parameter_privilege(current_user, 'log_error_verbosity', 'SET') AS can_change_logging
+      FROM pg_roles WHERE rolname = current_user
+    `);
+    assert.deepEqual(identity, { role: "area_server", rolsuper: false, can_change_logging: false });
+    const [user] = await db.select({ id: users.id }).from(users)
+      .where(eq(users.email, "stack@example.test"));
+    const service = new ServiceConnectionsService(database);
+    const input = {
+      userId: user.id, serviceId: `sec2-${phase}`,
+      encryptedCredentials: { accessTokenEncrypted: `${marker}-succes` },
+      scopes: [], status: "connected",
+    };
+    const { id } = await service.replace(input);
+    const [stored] = await db.select().from(serviceConnections).where(eq(serviceConnections.id, id));
+    assert.equal(stored.accessTokenEncrypted, `${marker}-succes`);
+
+    await assert.rejects(service.replace({
+      ...input, status: "statut-factice-invalide",
+      encryptedCredentials: { accessTokenEncrypted: `${marker}-refus` },
+    }), (error) => {
+      assert.deepEqual(error.getResponse(), { code: "INTERNAL_ERROR", message: "Internal error" });
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    const [preserved] = await db.select().from(serviceConnections).where(eq(serviceConnections.id, id));
+    assert.deepEqual(preserved, stored);
+  } finally {
+    await database.onApplicationShutdown();
+  }
+}
+
+checkConnections().catch(() => {
+  console.error("La vérification de persistance SEC-2 a échoué.");
+  process.exitCode = 1;
+});
+JS
+  ) || fail "écriture ou erreur applicative inattendue pendant le contrôle SEC-2 ($phase)"
+  server_logs=$(compose logs server 2>&1) \
+    || fail "impossible de récupérer le journal du serveur ($phase)"
+  if printf '%s\n' "$app_output" | grep -Fq "$marker" ||
+    printf '%s\n' "$server_logs" | grep -Fq "$marker"; then
+    fail "un credential fictif apparaît dans le journal applicatif ($phase)"
+  fi
+  db_logs=$(compose logs db 2>&1)
+  printf '%s\n' "$db_logs" | grep -Eq 'ERROR:.*ck_service_connections_status' \
+    || fail "le diagnostic de contrainte PostgreSQL a disparu ($phase)"
+  if printf '%s\n' "$db_logs" | grep -Fq "$marker"; then
+    fail "un credential fictif apparaît dans les journaux PostgreSQL ($phase)"
+  fi
+  settings=$(sql_as_admin "SELECT current_setting('log_error_verbosity'), current_setting('log_parameter_max_length'), current_setting('log_parameter_max_length_on_error'), current_setting('log_statement'), current_setting('log_min_error_statement')")
+  [ "$settings" = "terse|0|0|none|panic" ] || fail "réglages PostgreSQL inattendus ($phase)"
+  echo "OK : écriture avec area_server et erreur de contrainte sans credential ($phase)"
+}
+
 echo "Construction et lancement de : $SERVICES..."
 start_stack --build
 
@@ -111,6 +189,7 @@ status=$(register)
 [ "$status" = "409" ] && grep -q '"EMAIL_TAKEN"' "$RESPONSE_FILE" \
   || fail "doublon : HTTP $status, $(cat "$RESPONSE_FILE")"
 echo "OK : le serveur inscrit un compte en base avec area_server, et la base refuse le doublon"
+check_credential_logs "volume-neuf"
 
 # 4. Arrêt propre, connexion du serveur encore ouverte. Si la base s'arrêtait
 #    la première, PostgreSQL couperait cette connexion et le journaliserait.
@@ -131,7 +210,6 @@ fi
 echo "OK : docker compose stop arrête le serveur puis la base en $stop_seconds s (codes 0)"
 
 # 5. Redémarrage après un arrêt propre.
-compose start
 start_stack
 if compose logs db | grep -q "not properly shut down"; then
   fail "PostgreSQL a dû récupérer après un arrêt non propre"
@@ -140,11 +218,15 @@ applied=$(sql_as_admin "SELECT count(*) FROM drizzle.__drizzle_migrations")
 [ "$applied" = "$MIGRATION_COUNT" ] || fail "migrate a rejoué des migrations : $applied entrée(s)"
 echo "OK : au redémarrage, la base n'a rien à récupérer et aucune migration n'est rejouée"
 
-# 6. Les données sont sur le volume nommé : le compte existe toujours.
+# 6. Un réglage historique dans le volume ne doit pas prendre le pas sur l'image.
+sql_as_admin "ALTER SYSTEM SET log_error_verbosity = 'default'"
 compose down
 start_stack
 status=$(register)
 [ "$status" = "409" ] || fail "compte perdu après docker compose down : HTTP $status"
 echo "OK : les données survivent à docker compose down"
+check_credential_logs "volume-existant"
+[ "$(sql_as_admin "SELECT count(*) FROM service_connections WHERE service_id = 'sec2-volume-neuf'")" = "1" ] \
+  || fail "la connexion créée avant la recréation du conteneur a disparu"
 
 echo "Tous les tests de la persistance dans la stack sont passés."

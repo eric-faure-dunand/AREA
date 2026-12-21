@@ -104,6 +104,93 @@ les requêtes via le fournisseur partagé, l'indisponibilité de la base et la
 fermeture du pool. Le script arrête l'instance et supprime son répertoire
 temporaire à la sortie.
 
+### Persistance des connexions aux services
+
+La migration [0003](db/migrations/0003_service_connections.sql) crée
+`service_connections`. Le [schéma Drizzle](db/schema.ts) regroupe les champs
+suivants.
+
+| Champ PostgreSQL                                                             | Rôle                                                                                        |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `id`                                                                         | Clé primaire UUID générée par PostgreSQL.                                                   |
+| `user_id`, `service_id`                                                      | Compte AREA et identifiant du service dans le catalogue. Le couple est unique.              |
+| `access_token_encrypted`, `refresh_token_encrypted`, `webhook_url_encrypted` | Valeurs chiffrées opaques. Chaque colonne de type `text` peut être nulle.                   |
+| `scopes`                                                                     | Tableau de textes des portées accordées, obligatoire, éventuellement vide.                  |
+| `expires_at`, `account`                                                      | Expiration avec fuseau horaire et libellé affichable du compte. Tous deux sont facultatifs. |
+| `status`                                                                     | `connected` ou `reconnect_required`, obligatoire.                                           |
+| `created_at`, `updated_at`                                                   | Horodatages avec fuseau horaire, initialisés par PostgreSQL.                                |
+
+Les contraintes `pk_service_connections`, `uq_service_connections_user_service`
+et `fk_service_connections_user_id` garantissent l’identité de la ligne,
+l’unicité du couple et le rattachement obligatoire à `users.id`. La suppression
+du compte supprime ses connexions en cascade. `service_id` désigne le service
+du catalogue applicatif.
+
+`ck_service_connections_status` vérifie les deux statuts persistés.
+`ck_service_connections_connected_credentials` exige au moins une des trois
+valeurs de credential non nulle et non vide pour `connected`.
+`reconnect_required` est possible sans credential. Cette vérification porte
+sur la cohérence de la ligne. Le format chiffré et la possibilité d’utiliser
+le credential sont du ressort de l’appelant et de C8.
+
+#### Interface de remplacement
+
+Un module consommateur importe `ServiceConnectionsModule` et injecte
+`ServiceConnectionsService`. Le service utilise le `DatabaseService`
+partagé. Exemple fictif depuis un dossier voisin de `src/serviceConnections`.
+
+```ts
+import { Injectable, Module } from "@nestjs/common";
+import { ServiceConnectionsModule } from "../serviceConnections/serviceConnections.module";
+import { ServiceConnectionsService } from "../serviceConnections/serviceConnections.service";
+
+@Injectable()
+class ExampleConnector {
+  constructor(private readonly connections: ServiceConnectionsService) {}
+
+  saveExampleConnection(): Promise<{ id: string }> {
+    return this.connections.replace({
+      userId: "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c",
+      serviceId: "discord",
+      encryptedCredentials: {
+        webhookUrlEncrypted: "chiffre-factice-pour-la-documentation",
+      },
+      scopes: ["webhook.incoming"],
+      status: "connected",
+      account: "Salon de test",
+    });
+  }
+}
+
+@Module({
+  imports: [ServiceConnectionsModule],
+  providers: [ExampleConnector],
+})
+export class ExampleConnectorModule {}
+```
+
+Le compte fictif devrait exister en base pour exécuter cet exemple.
+L’appelant fournit les credentials déjà chiffrés. Le résultat contient
+uniquement `id`. Une erreur de persistance renvoie `INTERNAL_ERROR` sans
+exposer les valeurs ni les détails PostgreSQL.
+
+Au premier appel, `replace()` crée la ligne. À la reconnexion, il conserve
+`id` et `created_at`, met `updated_at` à l’heure PostgreSQL et remplace
+l’ensemble des credentials et métadonnées. Tout credential optionnel omis,
+ainsi que `expiresAt` ou `account` omis, devient `NULL`. L’appelant fournit
+les portées et le statut à chaque écriture. Les choix et les responsabilités
+sont détaillés dans [l’architecture](../../doc/architecture/ARCHITECTURE.md#persistance-des-connexions-déléguées).
+
+#### Vérifications C4
+
+Sur `56edee3`, `npm test` a réussi **104 tests** et
+`sh test/db/testPostgres.sh` **56 tests** sur PostgreSQL 16 isolé. Les tests C4
+couvrent la création, le remplacement, les contraintes et la cascade, la
+conservation de l’identifiant et des données U3 à U5, l’effacement des anciennes
+valeurs, la concurrence et l’isolation entre comptes et services. La
+réapplication de la migration a conservé les données et le journal Drizzle.
+Les tests de persistance utilisent des credentials fictifs.
+
 ## Boîte mail de développement
 
 Mailpit capture les messages de test localement. Depuis la racine du dépôt,
@@ -344,6 +431,7 @@ src/
 ├── app.module.ts        Module racine
 ├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
+├── serviceConnections/ Écriture atomique des connexions déléguées
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
     └── dto/                    DTO de frontière (forme du JSON reçu)
@@ -351,6 +439,7 @@ test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
+├── serviceConnections/ Tests du remplacement des connexions
 ├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```

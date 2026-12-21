@@ -18,6 +18,10 @@ ENV POSTGRES_DB=area \
 # Scripts lancés une seule fois par l'image officielle, quand le volume est vide.
 COPY --chmod=755 initdb/ /docker-entrypoint-initdb.d/
 
+# SEC-2 : appliquer les réglages au démarrage, même sur un volume déjà initialisé.
+# Les messages d'erreur restent actifs sans le détail des lignes ni le SQL fautif.
+CMD ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0", "-c", "log_statement=none", "-c", "log_min_error_statement=panic"]
+
 # La base est « healthy » quand le serveur définitif écoute en TCP. Pendant
 # l'initialisation, le serveur temporaire de l'image n'écoute que sur le socket
 # local : un test par le socket déclarerait la base prête trop tôt.

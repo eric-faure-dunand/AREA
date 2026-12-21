@@ -90,3 +90,51 @@ export const accountConfirmationTokens = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+export const serviceConnections = pgTable(
+  "service_connections",
+  {
+    id: uuid("id").defaultRandom().notNull(),
+    userId: uuid("user_id").notNull(),
+    serviceId: text("service_id").notNull(),
+    accessTokenEncrypted: text("access_token_encrypted"),
+    refreshTokenEncrypted: text("refresh_token_encrypted"),
+    webhookUrlEncrypted: text("webhook_url_encrypted"),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    status: text("status", {
+      enum: ["connected", "reconnect_required"],
+    }).notNull(),
+    account: text("account"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "pk_service_connections", columns: [table.id] }),
+    unique("uq_service_connections_user_service").on(
+      table.userId,
+      table.serviceId,
+    ),
+    foreignKey({
+      name: "fk_service_connections_user_id",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    check(
+      "ck_service_connections_status",
+      sql`${table.status} in ('connected', 'reconnect_required')`,
+    ),
+    check(
+      "ck_service_connections_connected_credentials",
+      sql`${table.status} <> 'connected' or coalesce(
+        nullif(${table.accessTokenEncrypted}, ''),
+        nullif(${table.refreshTokenEncrypted}, ''),
+        nullif(${table.webhookUrlEncrypted}, '')
+      ) is not null`,
+    ),
+  ],
+);

@@ -54,6 +54,41 @@ docker run --rm -e POSTGRES_PASSWORD=… -e DB_SERVER_PASSWORD=… area-database
 
 Aucun secret n'est copié dans l'image : les mots de passe passent par les variables d'environnement.
 
+## Journaux PostgreSQL et credentials
+
+L’image donne les réglages suivants à PostgreSQL au démarrage, via
+le [Dockerfile](Dockerfile). Ils s’appliquent après reconstruction et
+recréation du conteneur `db`, y compris si le volume `db_data` existe déjà.
+Les options de la ligne de commande priment sur les réglages du volume.
+Les privilèges de `area_server` restent les mêmes.
+
+| Réglage | Effet recherché |
+|---|---|
+| `log_error_verbosity=terse` | Garde le message d’erreur principal, par exemple le nom d’une contrainte, et retire `DETAIL`, qui peut contenir la ligne rejetée, ainsi que `HINT`, `QUERY` et `CONTEXT`. |
+| `log_parameter_max_length=0` | Écarte les valeurs des paramètres dans les traces SQL hors erreurs prises en charge par ce réglage. |
+| `log_parameter_max_length_on_error=0` | Écarte les valeurs des paramètres éventuellement attachées aux erreurs. Ce réglage seul ne filtre pas le détail d’une ligne rejetée. |
+| `log_statement=none` | Désactive la journalisation systématique des instructions SQL. |
+| `log_min_error_statement=panic` | Retire le texte SQL des erreurs ordinaires tout en laissant leurs messages enregistrés. |
+
+[Réglages de journalisation](https://www.postgresql.org/docs/16/runtime-config-logging.html)
+· [Priorité des réglages](https://www.postgresql.org/docs/16/config-setting.html)
+(documentation PostgreSQL 16, consultée le 21/12/2026).
+
+Le niveau des messages d’erreur reste inchangé. Le diagnostic perd le
+détail de la ligne et du SQL fautif. Ces réglages ne filtrent pas le texte
+du message principal, les traces applicatives ou celles d’extensions et
+d’outils externes. Le code doit continuer à paramétrer les requêtes et à
+expurger les exceptions. Toute surcharge de la commande de démarrage,
+du niveau de journalisation ou des réglages d’une session
+d’administration doit être revue avant usage avec des données réelles.
+
+Le [test de stack](../../test/testStack.sh) utilise `area_server` depuis le
+conteneur du backend. Il vérifie qu’une écriture paramétrée réussit, qu’une
+ligne invalide déclenche une erreur de contrainte au diagnostic visible,
+et que les marqueurs fictifs sont absents des journaux PostgreSQL et
+applicatifs. Il répète le contrôle après recréation de la base sur le même
+volume, avec un ancien réglage de verbosité encore présent dans ce volume.
+
 ## Rôles
 
 | Rôle | Utilisé par | Droits |
@@ -80,7 +115,7 @@ Les deux mots de passe ne servent à créer les rôles qu'au **premier lancement
 | Commande (depuis la racine) | Ce qui est vérifié |
 |---|---|
 | `./project/database/test/testContainer.sh` | Le conteneur seul : refus de démarrer sans `DB_SERVER_PASSWORD`, UTF-8, non-root, mot de passe de `area_server` vérifié depuis un autre conteneur, moindre privilège, arrêt propre, données relues par un nouveau conteneur sur le même volume |
-| `./test/testStack.sh` | `db`, `migrate` et `server` ensemble : base non exposée, migrations appliquées, connexion en `area_server` depuis le conteneur du serveur avec `DATABASE_URL`, arrêt propre et rapide dans le bon ordre, redémarrage sans récupération ni migration rejouée, données conservées après `docker compose down` |
+| `./test/testStack.sh` | `db`, `migrate` et `server` ensemble : base privée, migrations, connexion en `area_server`, journaux SQL et applicatifs sans credentials, arrêt propre et données conservées après recréation du conteneur |
 
 Les deux scripts utilisent leurs propres conteneurs, volumes et mots de passe de test : ils ne touchent pas à la stack de développement. Prérequis : Docker ; pour `testStack.sh`, curl et le port 8080 libre.
 

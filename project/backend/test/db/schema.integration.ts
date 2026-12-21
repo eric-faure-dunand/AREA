@@ -20,11 +20,21 @@ import { DatabaseError, Pool } from "pg";
 import {
   accountConfirmationTokens,
   externalIdentities,
+  serviceConnections,
   users,
 } from "../../db/schema";
 
 const MIGRATIONS_FOLDER = "db/migrations";
 const EXPIRES_AT = new Date("2030-01-02T03:04:05.678+02:00");
+const DISCORD_CONNECTION = {
+  serviceId: "discord",
+  webhookUrlEncrypted: "chiffre-factice-webhook",
+  scopes: ["webhook.incoming"],
+  status: "connected",
+} as const satisfies Pick<
+  typeof serviceConnections.$inferInsert,
+  "serviceId" | "webhookUrlEncrypted" | "scopes" | "status"
+>;
 
 function isConstraintViolation(code: string, constraint: string) {
   return (error: unknown): boolean =>
@@ -85,12 +95,13 @@ describe("Migration des comptes PostgreSQL", () => {
     await pool?.end();
   });
 
-  it("crée les deux tables sur une base vide", async () => {
+  it("crée les tables des comptes et des connexions sur une base vide", async () => {
     assert.deepEqual(await db.select().from(users), []);
     assert.deepEqual(await db.select().from(externalIdentities), []);
+    assert.deepEqual(await db.select().from(serviceConnections), []);
   });
 
-  it("met à niveau une base U3 peuplée sans perdre les comptes ni leurs identités", async () => {
+  it("met à niveau une base U3 à U5 peuplée en conservant toutes ses données", async () => {
     await pool.query("CREATE DATABASE locale_upgrade");
     const upgradeUrl = new URL(databaseUrl);
     upgradeUrl.pathname = "/locale_upgrade";
@@ -105,12 +116,17 @@ describe("Migration des comptes PostgreSQL", () => {
       const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
         entries: { tag: string }[];
       };
-      const [firstMigration, localeMigration] = journal.entries;
+      const [firstMigration, localeMigration, confirmationMigration] =
+        journal.entries;
       assert.equal(
         firstMigration.tag,
         "0000_account_and_external_identity_schema",
       );
       assert.equal(localeMigration.tag, "0001_account_locale");
+      assert.equal(
+        confirmationMigration.tag,
+        "0002_account_confirmation_tokens",
+      );
       await mkdir(join(initialMigrations, "meta"));
 
       async function applyHistoricalMigrations(
@@ -186,9 +202,34 @@ describe("Migration des comptes PostgreSQL", () => {
         "UPDATE users SET locale = $1 WHERE username = $2 RETURNING *",
         ["fr", "local"],
       );
+      await applyHistoricalMigrations([
+        firstMigration,
+        localeMigration,
+        confirmationMigration,
+      ]);
+      const upgraded = drizzle(upgradePool);
+      assert.deepEqual(
+        await upgraded.select().from(accountConfirmationTokens),
+        [],
+      );
+      assert.ok(typeof localAccount.id === "string");
+      const [confirmation] = await upgraded
+        .insert(accountConfirmationTokens)
+        .values({
+          userId: localAccount.id,
+          tokenHash: "a".repeat(64),
+          expiresAt: EXPIRES_AT,
+        })
+        .returning();
+      const {
+        rows: [beforeConnections],
+      } = await upgradePool.query<{ relation: string | null }>(
+        "SELECT to_regclass('public.service_connections') AS relation",
+      );
+      assert.equal(beforeConnections.relation, null);
+
       migrate(upgradeUrl.href);
 
-      const upgraded = drizzle(upgradePool);
       assert.deepEqual(
         (await upgradePool.query("SELECT * FROM users ORDER BY username")).rows,
         [localAccount, usersAfter[1]],
@@ -203,12 +244,167 @@ describe("Migration des comptes PostgreSQL", () => {
       );
       assert.deepEqual(
         await upgraded.select().from(accountConfirmationTokens),
-        [],
+        [confirmation],
       );
+      assert.deepEqual(await upgraded.select().from(serviceConnections), []);
     } finally {
       await upgradePool.end();
       await rm(initialMigrations, { recursive: true, force: true });
     }
+  });
+
+  it("autorise plusieurs services par compte et refuse le doublon d'un couple", async () => {
+    const first = await createLocalUser("service-premier");
+    const second = await createLocalUser("service-second");
+    const [discord, google, otherDiscord] = await db
+      .insert(serviceConnections)
+      .values([
+        { userId: first.id, ...DISCORD_CONNECTION },
+        {
+          userId: first.id,
+          serviceId: "google",
+          accessTokenEncrypted: "chiffre-factice-acces",
+          refreshTokenEncrypted: "chiffre-factice-rafraichissement",
+          scopes: ["lecture-factice"],
+          expiresAt: EXPIRES_AT,
+          status: "reconnect_required",
+          account: "Compte de test",
+        },
+        { userId: second.id, ...DISCORD_CONNECTION },
+      ])
+      .returning();
+    assert.equal(new Set([discord.id, google.id, otherDiscord.id]).size, 3);
+    assert.equal(discord.accessTokenEncrypted, null);
+    assert.equal(discord.expiresAt, null);
+    assert.equal(
+      discord.webhookUrlEncrypted,
+      DISCORD_CONNECTION.webhookUrlEncrypted,
+    );
+    assert.deepEqual(discord.scopes, DISCORD_CONNECTION.scopes);
+    assert.equal(google.webhookUrlEncrypted, null);
+    assert.equal(
+      google.refreshTokenEncrypted,
+      "chiffre-factice-rafraichissement",
+    );
+    assert.deepEqual(google.expiresAt, EXPIRES_AT);
+    assert.equal(google.status, "reconnect_required");
+    await assert.rejects(
+      db
+        .insert(serviceConnections)
+        .values({ userId: first.id, ...DISCORD_CONNECTION })
+        .execute(),
+      isConstraintViolation("23505", "uq_service_connections_user_service"),
+    );
+  });
+
+  it("refuse les connexions orphelines et les statuts dérivés de l'API", async () => {
+    await assert.rejects(
+      db
+        .insert(serviceConnections)
+        .values({
+          userId: "00000000-0000-0000-0000-000000000000",
+          ...DISCORD_CONNECTION,
+        })
+        .execute(),
+      isConstraintViolation("23503", "fk_service_connections_user_id"),
+    );
+    const user = await createLocalUser("service-statut");
+    for (const status of ["not_connected", "not_required", "inconnu"]) {
+      await assert.rejects(
+        db.execute(sql`
+          INSERT INTO service_connections (user_id, service_id, scopes, status)
+          VALUES (${user.id}, 'discord', ARRAY[]::text[], ${status})
+        `),
+        isConstraintViolation("23514", "ck_service_connections_status"),
+      );
+    }
+  });
+
+  it("exige un credential non vide uniquement pour une connexion active", async () => {
+    const user = await createLocalUser("service-credentials");
+    const connection = {
+      userId: user.id,
+      serviceId: "service-factice",
+      scopes: [],
+      status: "connected",
+    } satisfies typeof serviceConnections.$inferInsert;
+    for (const credentials of [
+      {},
+      {
+        accessTokenEncrypted: "",
+        refreshTokenEncrypted: "",
+        webhookUrlEncrypted: "",
+      },
+    ]) {
+      await assert.rejects(
+        db
+          .insert(serviceConnections)
+          .values({ ...connection, ...credentials })
+          .execute(),
+        isConstraintViolation(
+          "23514",
+          "ck_service_connections_connected_credentials",
+        ),
+      );
+    }
+
+    for (const column of [
+      "accessTokenEncrypted",
+      "refreshTokenEncrypted",
+      "webhookUrlEncrypted",
+    ] as const) {
+      await db.insert(serviceConnections).values({
+        ...connection,
+        serviceId: `service-factice-${column}`,
+        [column]: "credential-factice",
+      });
+    }
+    const [reconnect] = await db
+      .insert(serviceConnections)
+      .values({ ...connection, status: "reconnect_required" })
+      .returning();
+    assert.equal(reconnect.status, "reconnect_required");
+    assert.equal(reconnect.accessTokenEncrypted, null);
+    assert.equal(reconnect.refreshTokenEncrypted, null);
+    assert.equal(reconnect.webhookUrlEncrypted, null);
+    await assert.rejects(
+      db
+        .update(serviceConnections)
+        .set({ status: "connected" })
+        .where(eq(serviceConnections.id, reconnect.id))
+        .execute(),
+      isConstraintViolation(
+        "23514",
+        "ck_service_connections_connected_credentials",
+      ),
+    );
+  });
+
+  it("supprime les connexions du compte supprimé et conserve celles des autres", async () => {
+    const first = await createLocalUser("service-cascade");
+    const second = await createLocalUser("service-conservation");
+    const [, remaining] = await db
+      .insert(serviceConnections)
+      .values([
+        { userId: first.id, ...DISCORD_CONNECTION },
+        { userId: second.id, ...DISCORD_CONNECTION },
+      ])
+      .returning();
+    await db.delete(users).where(eq(users.id, first.id));
+    assert.deepEqual(
+      await db
+        .select()
+        .from(serviceConnections)
+        .where(eq(serviceConnections.userId, first.id)),
+      [],
+    );
+    assert.deepEqual(
+      await db
+        .select()
+        .from(serviceConnections)
+        .where(eq(serviceConnections.userId, second.id)),
+      [remaining],
+    );
   });
 
   it("stocke l'empreinte et les dates du jeton sans colonne de jeton brut", async () => {
@@ -469,6 +665,10 @@ describe("Migration des comptes PostgreSQL", () => {
 
   it("réapplique la commande sans dupliquer la migration ni les données", async () => {
     const user = await createLocalUser("reapplication");
+    const [connection] = await db
+      .insert(serviceConnections)
+      .values({ userId: user.id, ...DISCORD_CONNECTION })
+      .returning();
     const [token] = await db
       .insert(accountConfirmationTokens)
       .values({
@@ -496,6 +696,13 @@ describe("Migration des comptes PostgreSQL", () => {
 
     const journalAfter = await pool.query(journalQuery);
     assert.deepEqual(journalAfter.rows, journalBefore.rows);
+    assert.deepEqual(
+      await db
+        .select()
+        .from(serviceConnections)
+        .where(eq(serviceConnections.userId, user.id)),
+      [connection],
+    );
     assert.deepEqual(
       await db.select({ total: count() }).from(users),
       usersBefore,

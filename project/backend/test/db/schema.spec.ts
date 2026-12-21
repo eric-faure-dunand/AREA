@@ -5,6 +5,7 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import {
   accountConfirmationTokens,
   externalIdentities,
+  serviceConnections,
   users,
 } from "../../db/schema";
 
@@ -37,7 +38,7 @@ describe("Schéma Drizzle des comptes", () => {
   });
 
   it("déclare une clé primaire UUID générée et des horodatages par table", () => {
-    for (const table of [users, externalIdentities]) {
+    for (const table of [users, externalIdentities, serviceConnections]) {
       const { name, primaryKeys } = getTableConfig(table);
       assert.deepEqual(
         primaryKeys.map((key) => ({
@@ -106,5 +107,60 @@ describe("Schéma Drizzle des comptes", () => {
     );
     assert.equal(externalIdentities.userId.notNull, true);
     assert.equal(foreignKey.onDelete, "cascade");
+  });
+});
+
+describe("Schéma Drizzle des connexions aux services", () => {
+  it("identifie une connexion par utilisateur et service et la rattache au compte", () => {
+    const { uniqueConstraints, foreignKeys } =
+      getTableConfig(serviceConnections);
+    assert.deepEqual(
+      uniqueConstraints.map((constraint) => [
+        constraint.getName(),
+        ...constraint.columns.map((column) => column.name),
+      ]),
+      [["uq_service_connections_user_service", "user_id", "service_id"]],
+    );
+    assert.equal(foreignKeys.length, 1);
+    const [foreignKey] = foreignKeys;
+    const reference = foreignKey.reference();
+    assert.equal(foreignKey.getName(), "fk_service_connections_user_id");
+    assert.deepEqual(
+      reference.columns.map((column) => column.name),
+      ["user_id"],
+    );
+    assert.equal(reference.foreignTable, users);
+    assert.deepEqual(
+      reference.foreignColumns.map((column) => column.name),
+      ["id"],
+    );
+    assert.equal(foreignKey.onDelete, "cascade");
+  });
+
+  it("distingue les statuts persistés et réserve les colonnes de credentials au texte opaque", () => {
+    const { checks } = getTableConfig(serviceConnections);
+    assert.deepEqual(
+      checks.map(({ name }) => name),
+      [
+        "ck_service_connections_status",
+        "ck_service_connections_connected_credentials",
+      ],
+    );
+    assert.deepEqual(serviceConnections.status.enumValues, [
+      "connected",
+      "reconnect_required",
+    ]);
+    assert.equal(serviceConnections.status.notNull, true);
+    assert.equal(serviceConnections.scopes.getSQLType(), "text[]");
+    assert.equal(serviceConnections.scopes.notNull, true);
+    assert.equal(serviceConnections.expiresAt.notNull, false);
+    for (const column of [
+      serviceConnections.accessTokenEncrypted,
+      serviceConnections.refreshTokenEncrypted,
+      serviceConnections.webhookUrlEncrypted,
+    ]) {
+      assert.equal(column.getSQLType(), "text");
+      assert.equal(column.notNull, false);
+    }
   });
 });

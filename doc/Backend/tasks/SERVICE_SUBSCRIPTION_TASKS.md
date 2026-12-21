@@ -22,7 +22,7 @@ Les tâches ne dépendent pas de la technologie serveur retenue.
 
 ## 2. Type d'accès par service
 
-D'après [SERVICES_SELECTION.md](../SERVICES_SELECTION.md) :
+D'après [SERVICES_SELECTION.md](../../product/SERVICES_SELECTION.md) :
 
 | Service | Accès | Ce que le serveur conserve |
 |---|---|---|
@@ -32,6 +32,136 @@ D'après [SERVICES_SELECTION.md](../SERVICES_SELECTION.md) :
 | Instagram | OAuth2 (Instagram Login) | Jeton longue durée, à prolonger avant expiration |
 | NASA | Clé d'API de l'application | Rien par utilisateur : la clé est un secret du serveur |
 | Météo (Open-Meteo) | Aucun | Rien |
+
+### Portées et permissions par composant (C2)
+
+Les [métadonnées du backend](../../../project/backend/src/serviceAuthorization/serviceAuthorization.ts)
+associent les permissions aux identifiants de [#4](../../product/ACTIONS_REACTIONS.md).
+Les portées d’un composant décrivent son besoin minimal. Le futur flux C5
+déterminera les portées à demander selon les composants pris en charge.
+Le catalogue de découverte continue d’indiquer si une connexion utilisateur
+est nécessaire via `connection`. NASA utilise une clé du serveur et
+Open-Meteo fonctionne sans clé. Le workflow du MVP ne demande ainsi que
+l’autorisation d’envoi Discord. [Scénario MVP](../../product/WORKFLOWS.md#61-mvp--photo-de-lespace-du-jour)
+
+Sources officielles consultées le 21 décembre 2026.
+
+**GitHub**
+
+- Une **GitHub App avec autorisation utilisateur OAuth2** limite l’accès
+  effectif aux dépôts et permissions en commun entre l’installation et
+  l’utilisateur. C3 configure l’application et sélectionne les dépôts
+  nécessaires lors de l’installation. Une OAuth App classique permettrait
+  la lecture publique sans portée et l’écriture publique via `public_repo`,
+  avec des droits plus larges sur les dépôts publics de l’utilisateur.
+  Pour les dépôts privés, `repo` donne également accès au code et à
+  d’autres ressources dont AREA n’a pas besoin.
+  [Autorisation déléguée GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user)
+  · [Portées OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
+- Au niveau de chaque composant, **Issues: read** suffit à détecter une
+  nouvelle issue ou une assignation à l’utilisateur dans un dépôt choisi.
+  **Pull requests: read** suffit à vérifier les reviewers demandés et
+  l’état de fusion. **Issues: write** permet de créer une issue et de
+  publier un commentaire général sur une issue ou une PR via l’endpoint
+  des commentaires d’issue. Cet endpoint accepte aussi **Pull requests:
+  write**, inutile ici puisque **Issues: write** est déjà nécessaire.
+  Le jeu complet demande donc **Issues: write** et **Pull requests: read**.
+  Le commentaire du scénario Final est un commentaire général de PR.
+  [Issues](https://docs.github.com/en/rest/issues/issues)
+  · [Demandes de review](https://docs.github.com/en/rest/pulls/review-requests)
+  · [PR](https://docs.github.com/en/rest/pulls/pulls)
+  · [Commentaires](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment)
+- Ces droits sont configurés sur la GitHub App par C3. C5 échange le code
+  contre un jeton utilisateur et doit tenir compte de l’installation ainsi
+  que des dépôts accessibles. Les permissions de dépôt ne sont pas
+  envoyées dans `scope` et le champ de portées retourné peut être vide.
+  [Permissions GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
+  · [Jeton utilisateur](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+- Avec les jetons expirants activés par défaut, le jeton utilisateur
+  expire après huit heures et le jeton de rafraîchissement après six mois.
+  C15 devra prendre en compte la rotation des deux jetons et éviter deux
+  rafraîchissements simultanés d’une même connexion, puisque chaque échange
+  invalide les anciens jetons. Un jeton de rafraîchissement expiré impose
+  une nouvelle autorisation. La valeur `offline_access` documentée pour
+  forcer l’expiration ne confère aucune permission sur les dépôts.
+  [Rafraîchissement GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
+
+**Discord**
+
+- L’envoi utilise `webhook.incoming`. Le consentement choisit le salon et
+  produit le webhook utilisé par la REAction. La connexion du MVP se limite
+  à cette portée. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2#webhooks)
+- Les deux Actions de lecture nécessitent l’installation du bot sur le
+  serveur Discord par une personne autorisée. Le bot doit aussi avoir
+  `VIEW_CHANNEL` sur le salon choisi. L’intent `GUILD_MESSAGES` donne accès
+  aux événements de message et l’intent privilégié `MESSAGE_CONTENT` donne
+  accès au contenu publié par les deux Actions. Ce dernier doit être activé
+  et peut nécessiter l’accord de Discord pour une application vérifiée.
+  [Installation du bot](https://docs.discord.com/developers/topics/oauth2#bot-authorization)
+  · [Gateway](https://docs.discord.com/developers/events/gateway)
+  · [Permissions](https://docs.discord.com/developers/topics/permissions)
+- Pour `discord_message_mentions_me`, l’utilisateur consent aussi à
+  `identify`. Cette portée permet de lire son identifiant Discord via
+  `/users/@me` et de l’associer à son compte AREA pour filtrer les mentions.
+  Elle n’accorde aucun droit sur le salon. L’accès du bot au salon ne
+  prouve pas que l’utilisateur y est autorisé. Le futur connecteur devra
+  vérifier séparément que l’utilisateur peut accéder au salon avant
+  d’y activer la surveillance.
+  [Portées OAuth2 Discord](https://docs.discord.com/developers/topics/oauth2#oauth2-scopes)
+  · [Permissions de salon](https://docs.discord.com/developers/topics/permissions)
+
+**Google**
+
+- La réception Gmail utilise `gmail.readonly` pour obtenir l’extrait et
+  filtrer par expéditeur ou objet via `q`. La portée `gmail.metadata` ne
+  permet pas cette recherche ni l’accès au contenu nécessaire à l’extrait.
+  L’envoi utilise `gmail.send`, qui n’accorde aucune lecture de la boîte.
+  [List](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list)
+  · [Get](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get)
+  · [Send](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send)
+  · [Portées Gmail](https://developers.google.com/workspace/gmail/api/auth/scopes)
+- Calendar lit les événements de l’agenda choisi avec
+  `calendar.events.readonly`, y compris un agenda partagé accessible.
+  Pour créer un événement dans un agenda appartenant à l’utilisateur, dont
+  son agenda principal pour la démonstration, `calendar.events.owned` suffit.
+  Cette portée permet aussi de modifier ou de supprimer des événements de
+  ces agendas. Écrire dans un agenda partagé nécessiterait `calendar.events`,
+  plus large. Un sélecteur qui liste les agendas par l’API demanderait
+  séparément `calendar.calendarlist.readonly`. `calendar.app.created`
+  limiterait l’écriture aux agendas créés par AREA et changerait le scénario.
+  [Portées Calendar](https://developers.google.com/workspace/calendar/api/auth)
+  · [Events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+  · [Events.insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
+  · [CalendarList.list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)
+- Gmail et Calendar partagent la connexion Google. L’accès hors ligne
+  utilise le paramètre `access_type=offline`. En mode externe de test,
+  Google limite l’audience à 100 testeurs déclarés et le jeton de
+  rafraîchissement expire après sept jours avec ces portées. En production,
+  `gmail.readonly` est une portée restreinte et le traitement de ses données
+  côté serveur peut nécessiter une évaluation de sécurité. `gmail.send` est
+  une portée sensible. [OAuth Google](https://developers.google.com/identity/protocols/oauth2/web-server)
+  · [Expiration](https://developers.google.com/identity/protocols/oauth2)
+  · [Audience](https://support.google.com/cloud/answer/15549945)
+  · [Portées et vérification Gmail](https://developers.google.com/workspace/gmail/api/auth/scopes)
+
+**Instagram**
+
+- La lecture des publications du compte utilise `instagram_business_basic`.
+  La publication ajoute `instagram_business_content_publish`. Pour le
+  workflow NASA, Meta doit pouvoir récupérer le JPEG à une URL publique.
+  [Instagram Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login)
+  · [Publication](https://developers.facebook.com/documentation/instagram-platform/content-publishing)
+- Lire les commentaires et y répondre publiquement ajoute
+  `instagram_business_manage_comments` à la portée de base. Meta regroupe
+  lecture et modération dans la même permission. Les messages privés ne
+  font pas partie des composants retenus.
+  [Modération](https://developers.facebook.com/documentation/instagram-platform/comment-moderation)
+- Instagram Login cible les comptes professionnels Créateur ou Business,
+  sans Page Facebook liée. Standard Access couvre les comptes gérés et
+  ajoutés à l’application. Advanced Access est nécessaire pour les comptes
+  professionnels tiers. L’alternative Facebook Login apporte des
+  prérequis et des permissions côté Page. [Instagram Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login)
+  · [Niveaux d’accès](https://developers.facebook.com/documentation/instagram-platform/comment-moderation)
 
 ## 3. Cycle de vie des credentials délégués
 

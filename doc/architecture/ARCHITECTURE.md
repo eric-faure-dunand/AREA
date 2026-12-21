@@ -75,6 +75,54 @@ Le réseau `database` est interne : ni l'hôte, ni Internet, ni `client_web` n'y
 
 Ces garanties sont vérifiées par [test/testStack.sh](../../test/testStack.sh).
 
+### Persistance des connexions déléguées
+
+C4 introduit `service_connections` dans le schéma Drizzle retenu par
+l’[ADR-001](decisions/ADR-001-drizzle-persistence.md). Une connexion
+représente l’autorisation active ou à renouveler entre un compte AREA et
+un service du catalogue. Plusieurs connexions au même service laisseraient
+aux workflows et aux clients le choix du compte à utiliser. Le besoin du
+projet est qu’une reconnexion remplace l’autorisation précédente pour
+le même couple. Gmail et Calendar partagent ainsi une connexion Google,
+séparée de l’identité OIDC du compte AREA.
+
+Les colonnes textuelles dédiées distinguent jeton d’accès, rafraîchissement
+et URL du webhook. Elles bornent les champs que la persistance reçoit et
+permettent de vider chacun explicitement lors d’une reconnexion. Un JSON
+générique serait plus flexible, mais reporterait la vérification des champs
+et de leur présence sur chaque consommateur. Les chaînes chiffrées restent
+opaques pour la base. La proposition de Florent sur leur enveloppe reste à
+intégrer avec C8.
+
+Seuls `connected` et `reconnect_required` ont un sens pour une ligne
+persistée. Pour C7, `not_connected` décrit l’absence de ligne pour un
+service qui requiert une connexion et `not_required` vient du catalogue.
+NASA et Open-Meteo n’ont donc ni ligne par utilisateur ni credential
+délégué dans cette table.
+
+L’écriture utilise un seul `INSERT … ON CONFLICT … DO UPDATE` sur la
+contrainte d’unicité. Une séquence « lire puis insérer ou mettre à jour »
+devrait gérer la course entre la lecture et l’écriture. Une séquence
+« supprimer puis insérer » demanderait une transaction explicite pour
+éviter un état intermédiaire et recréerait l’identité de la ligne. Avec
+l’écriture retenue, PostgreSQL sérialise les écritures concurrentes sur
+le même couple. La ligne finale contient un jeu cohérent issu d’une
+écriture. L’ordre de ces écritures ne garantit pas la fraîcheur de
+l’autorisation fournie par le service tiers.
+
+| Tâche        | Responsabilité                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| C4 — Ana     | Schéma, migration et remplacement complet des credentials déjà chiffrés et des métadonnées.                  |
+| C5 — Eric    | Flux OAuth2, validation du retour fournisseur, échange du code et appel de la persistance après chiffrement. |
+| C7 — Ana     | Endpoints de liste, de connexion et de déconnexion, avec projection publique sans credentials.               |
+| C8 — Florent | Intégration de SEC-CRYPTO au stockage, chiffrement et refus des données altérées.                            |
+
+C4 ne réalise ni le chiffrement, ni la validation des autorisations OAuth2,
+ni la révocation chez le fournisseur. La cascade PostgreSQL supprime
+uniquement la ligne locale. Le [README du serveur](../../project/backend/README.md#persistance-des-connexions-aux-services)
+décrit le schéma, l’interface et les résultats des tests. Les responsabilités
+et le cycle de vie complet figurent dans le [plan des connexions aux services](../Backend/tasks/SERVICE_SUBSCRIPTION_TASKS.md).
+
 ### Exécution du workflow du MVP
 
 Le workflow « Photo de l'espace du jour » ([WORKFLOWS.md §6.1](../product/WORKFLOWS.md)) s'exécute **sans client ouvert** :

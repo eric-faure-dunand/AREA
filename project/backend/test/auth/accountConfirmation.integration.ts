@@ -345,7 +345,7 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
     }
   });
 
-  it("renvoie un jeton sans émission précédente et le préserve lors de l'émission initiale", async () => {
+  it("émet un jeton au renvoi si aucun n'existe, puis le préserve à l'émission initiale", async () => {
     const userId = await createAccount("renvoi-sans-jeton");
     const token = await service.resend(userId);
     assert.ok(token);

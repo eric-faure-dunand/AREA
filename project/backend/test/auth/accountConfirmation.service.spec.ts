@@ -15,7 +15,7 @@ const USER_ID = "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c";
 const DATABASE_TIME = new Date("2030-01-02T03:04:05.678Z");
 
 describe("AccountConfirmationService", () => {
-  it("partage l'écriture des empreintes et ne retourne rien si le renvoi est refusé", async () => {
+  it("écrit les empreintes et n'émet aucun jeton quand le renvoi est refusé", async () => {
     const returning = mock.fn(() => Promise.resolve([{ userId: USER_ID }]));
     const onConflictDoNothing = mock.fn<
       (options: unknown) => { returning: typeof returning }

@@ -19,7 +19,7 @@ import { ApiValidationPipe } from "../../../src/common/validation/apiValidation.
 const VALID_INPUT = {
   email: "  Alice@EXAMPLE.TEST ",
   username: "  AliceDev  ",
-  password: "  Mot de Passe É🔐  ",
+  password: "  Mot de Passe É\u{1F510}  ",
   locale: "fr",
 };
 const VALIDATION_ERROR = {
@@ -163,7 +163,7 @@ describe("Validation HTTP de l'inscription", () => {
     const server = request(app.getHttpServer());
     await server
       .post("/test/registration-input")
-      .send({ ...VALID_INPUT, password: "court 🔐" })
+      .send({ ...VALID_INPUT, password: "court" })
       .expect(400)
       .expect(VALIDATION_ERROR);
     await server

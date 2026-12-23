@@ -1,4 +1,4 @@
-// Vérifie le service d'inscription avec les vrais providers et PostgreSQL.
+// Vérifie l'inscription, la connexion et les sessions sur PostgreSQL.
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -6,7 +6,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { HttpException, INestApplication, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
-import { count, eq, or } from "drizzle-orm";
+import { count, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import request from "supertest";
@@ -14,17 +14,22 @@ import type { App } from "supertest/types";
 import {
   accountConfirmationTokens,
   externalIdentities,
+  sessionRefreshTokens,
+  sessions,
   users,
 } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
+import { LoginDto } from "../../src/auth/dto/login.dto";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
+import { SessionService } from "../../src/auth/session/session.service";
+import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessToken.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
-const PASSWORD = "  Mot de Passe É🔐  ";
+const PASSWORD = "  Mot de Passe É\u{1F510}  ";
 const REGISTER_PATH = "/api/auth/register";
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -40,12 +45,14 @@ function assertConflict(error: unknown, code: string): void {
   assert.equal(error.cause, undefined);
 }
 
-describe("Inscription locale sur PostgreSQL", () => {
+describe("Comptes locaux sur PostgreSQL", () => {
   let moduleRef: TestingModule;
   let app: INestApplication<App>;
   let auth: AuthService;
   let database: DatabaseService;
   let passwords: PasswordService;
+  let sessionService: SessionService;
+  let accessTokens: SessionAccessTokenService;
   const sendText = mock.fn<MailService["sendText"]>(() => Promise.resolve());
 
   before(async () => {
@@ -67,6 +74,7 @@ describe("Inscription locale sur PostgreSQL", () => {
         new ConfigService({
           DATABASE_URL: url.href,
           WEB_ORIGIN: "https://web.example.test",
+          SESSION_SIGNING_KEY: Buffer.alloc(32, 0x22).toString("base64url"),
         }),
       )
       .overrideProvider(MailService)
@@ -75,6 +83,8 @@ describe("Inscription locale sur PostgreSQL", () => {
     auth = moduleRef.get(AuthService);
     database = moduleRef.get(DatabaseService);
     passwords = moduleRef.get(PasswordService);
+    sessionService = moduleRef.get(SessionService);
+    accessTokens = moduleRef.get(SessionAccessTokenService);
     await migrate(database.db, { migrationsFolder: "db/migrations" });
     app = moduleRef.createNestApplication();
     await app.init();
@@ -304,7 +314,7 @@ describe("Inscription locale sur PostgreSQL", () => {
     );
   });
 
-  it("crée réellement les comptes fr et en via la route publique", async () => {
+  it("crée les comptes fr et en via la route d'inscription", async () => {
     for (const locale of ["fr", "en"] as const) {
       const username = `Http-${locale}`;
       const email = `http-${locale}@example.test`;
@@ -421,4 +431,333 @@ describe("Inscription locale sur PostgreSQL", () => {
       assert.deepEqual(accounts, [success.body]);
     });
   }
+
+  function verifyLocalCredentials(identifier: string, password = PASSWORD) {
+    return auth.verifyLocalCredentials(
+      Object.assign(new LoginDto(), { identifier, password }),
+    );
+  }
+
+  async function expectLoginError(
+    operation: Promise<unknown>,
+    status: number,
+    code: string,
+    message: string,
+  ): Promise<void> {
+    await assert.rejects(operation, (error: unknown) => {
+      assert.ok(error instanceof HttpException);
+      assert.equal(error.getStatus(), status);
+      assert.deepEqual(error.getResponse(), { code, message });
+      return true;
+    });
+  }
+
+  it("connecte par email normalisé ou username exact en préservant le mot de passe", async () => {
+    const [account] = await database.db
+      .insert(users)
+      .values({
+        email: "local-login@example.test",
+        username: "LocalLogin",
+        passwordHash: await passwords.hash(PASSWORD),
+        confirmed: true,
+      })
+      .returning({ id: users.id });
+
+    assert.deepEqual(
+      await verifyLocalCredentials("  LOCAL-LOGIN@EXAMPLE.TEST  "),
+      account,
+    );
+    assert.deepEqual(await verifyLocalCredentials("  LocalLogin  "), account);
+    for (const [identifier, password] of [
+      ["locallogin", PASSWORD],
+      ["LocalLogin", PASSWORD.trim()],
+    ]) {
+      await expectLoginError(
+        verifyLocalCredentials(identifier, password),
+        401,
+        "INVALID_CREDENTIALS",
+        "Invalid credentials",
+      );
+    }
+  });
+
+  it("réserve les identifiants au format email à la recherche par email", async () => {
+    const collision = "login-collision@example.test";
+    const usernamePassword = "Mot de passe fictif du username";
+    const [emailAccount] = await database.db
+      .insert(users)
+      .values([
+        {
+          email: collision,
+          username: "LoginCollision",
+          passwordHash: await passwords.hash(PASSWORD),
+          confirmed: true,
+        },
+        {
+          email: "login-other@example.test",
+          username: collision,
+          passwordHash: await passwords.hash(usernamePassword),
+          confirmed: true,
+        },
+        {
+          email: "login-orphan-owner@example.test",
+          username: "login-orphan@example.test",
+          passwordHash: await passwords.hash(PASSWORD),
+          confirmed: true,
+        },
+      ])
+      .returning({ id: users.id });
+
+    assert.deepEqual(await verifyLocalCredentials(collision), emailAccount);
+    await expectLoginError(
+      verifyLocalCredentials(collision, usernamePassword),
+      401,
+      "INVALID_CREDENTIALS",
+      "Invalid credentials",
+    );
+    await expectLoginError(
+      verifyLocalCredentials("login-orphan@example.test"),
+      401,
+      "INVALID_CREDENTIALS",
+      "Invalid credentials",
+    );
+  });
+
+  it("renvoie le même 401 pour un compte inconnu, OIDC seul ou un mauvais mot de passe", async () => {
+    const [oidcAccount] = await database.db
+      .insert(users)
+      .values([
+        {
+          email: "login-oidc@example.test",
+          username: "LoginOidc",
+          confirmed: true,
+        },
+        {
+          email: "login-pending@example.test",
+          username: "LoginPending",
+          passwordHash: await passwords.hash(PASSWORD),
+        },
+      ])
+      .returning({ id: users.id });
+    await database.db.insert(externalIdentities).values({
+      userId: oidcAccount.id,
+      provider: "google",
+      sub: "local-login-oidc-fixture",
+    });
+
+    for (const identifier of ["UnknownLogin", "LoginOidc", "LoginPending"]) {
+      await expectLoginError(
+        verifyLocalCredentials(identifier, "Mot de passe incorrect"),
+        401,
+        "INVALID_CREDENTIALS",
+        "Invalid credentials",
+      );
+    }
+    await expectLoginError(
+      verifyLocalCredentials("LoginPending"),
+      403,
+      "ACCOUNT_NOT_CONFIRMED",
+      "Account not confirmed",
+    );
+  });
+
+  it("ouvre une session HTTP et retourne le profil public", async () => {
+    const [account] = await database.db
+      .insert(users)
+      .values({
+        email: "http-login@example.test",
+        username: "HttpLogin",
+        passwordHash: await passwords.hash(PASSWORD),
+        confirmed: true,
+      })
+      .returning();
+    await database.db.insert(externalIdentities).values({
+      userId: account.id,
+      provider: "google",
+      sub: "subject-factice-prive",
+    });
+    const input = {
+      identifier: " HTTP-LOGIN@EXAMPLE.TEST ",
+      password: PASSWORD,
+    };
+    const user = {
+      id: account.id,
+      email: account.email,
+      username: account.username,
+      identities: [{ provider: "google" }],
+    };
+    await request(app.getHttpServer())
+      .post("/api/auth/login")
+      .set("Origin", "https://web.example.test")
+      .send(input)
+      .expect(200)
+      .expect({ user });
+
+    const response = await request(app.getHttpServer())
+      .post("/api/auth/login")
+      .set("X-Area-Client", "mobile")
+      .send(input)
+      .expect(200);
+    const body = response.body as {
+      user: typeof user;
+      tokens: { accessToken: string; refreshToken: string; expiresIn: number };
+    };
+    assert.deepEqual(body.user, user);
+    assert.deepEqual(Object.keys(body).sort(), ["tokens", "user"]);
+    assert.deepEqual(Object.keys(body.tokens).sort(), [
+      "accessToken",
+      "expiresIn",
+      "refreshToken",
+    ]);
+    const identity = await accessTokens.verify(body.tokens.accessToken);
+    assert.ok(identity);
+    assert.equal(identity.userId, account.id);
+    const [refresh] = await database.db
+      .select()
+      .from(sessionRefreshTokens)
+      .where(eq(sessionRefreshTokens.sessionId, identity.sessionId));
+    assert.equal(
+      refresh.tokenHash,
+      createHash("sha256").update(body.tokens.refreshToken).digest("hex"),
+    );
+  });
+
+  async function createSessionUser(username: string): Promise<string> {
+    const [user] = await database.db
+      .insert(users)
+      .values({ email: `${username}@example.test`, username, confirmed: true })
+      .returning({ id: users.id });
+    return user.id;
+  }
+
+  it("crée des sessions distinctes et ne stocke que les empreintes des jetons de rafraîchissement", async () => {
+    const userId = await createSessionUser("session-issue");
+    const issued = await Promise.all([
+      sessionService.issue(userId),
+      sessionService.issue(userId),
+    ]);
+    const identities = await Promise.all(
+      issued.map(({ accessToken }) => accessTokens.verify(accessToken)),
+    );
+    assert.notEqual(issued[0].refreshToken, issued[1].refreshToken);
+    assert.notEqual(identities[0]?.sessionId, identities[1]?.sessionId);
+
+    for (const [{ refreshToken, expiresIn }, identity] of [
+      [issued[0], identities[0]],
+      [issued[1], identities[1]],
+    ] as const) {
+      assert.ok(identity);
+      assert.equal(identity.userId, userId);
+      assert.equal(expiresIn, 900);
+      const refreshBytes = Buffer.from(refreshToken, "base64url");
+      assert.equal(refreshBytes.length, 32);
+      assert.equal(refreshBytes.toString("base64url"), refreshToken);
+      const [session] = await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, identity.sessionId));
+      assert.equal(session.userId, userId);
+      assert.equal(
+        session.expiresAt.getTime() - session.createdAt.getTime(),
+        30 * 24 * 60 * 60 * 1_000,
+      );
+      assert.equal(session.revokedAt, null);
+      const [stored] = await database.db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, session.id));
+      assert.deepEqual(stored, {
+        id: stored.id,
+        sessionId: session.id,
+        tokenHash: createHash("sha256").update(refreshToken).digest("hex"),
+        createdAt: session.createdAt,
+        consumedAt: null,
+      });
+    }
+  });
+
+  it("ne persiste aucune session si la clé de signature est invalide", async () => {
+    const userId = await createSessionUser("session-invalid-key");
+    const invalidAccessTokens = new SessionAccessTokenService(
+      new ConfigService({ SESSION_SIGNING_KEY: "clé-factice-invalide" }),
+    );
+    const service = new SessionService(database, invalidAccessTokens);
+
+    await expectLoginError(
+      service.issue(userId),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.userId, userId)),
+      [],
+    );
+  });
+
+  it("annule les deux insertions si la signature échoue et masque le détail", async (context) => {
+    const userId = await createSessionUser("session-sign-failure");
+    let sessionId: string | undefined;
+    context.mock.method(
+      accessTokens,
+      "sign",
+      async (identity: Parameters<SessionAccessTokenService["sign"]>[0]) => {
+        sessionId = identity.sessionId;
+        return Promise.reject(new Error("clé-factice-sensible"));
+      },
+    );
+
+    await expectLoginError(
+      sessionService.issue(userId),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.ok(sessionId);
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.userId, userId)),
+      [],
+    );
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, sessionId)),
+      [],
+    );
+  });
+
+  it("annule la création si PostgreSQL refuse l'empreinte", async () => {
+    const userId = await createSessionUser("session-write-failure");
+    // Ce contrôle temporaire ne touche qu'à la base privée de cette suite.
+    await database.db.execute(sql`
+      alter table session_refresh_tokens
+        add constraint ck_test_reject_refresh_insert check (false) not valid
+    `);
+    try {
+      await expectLoginError(
+        sessionService.issue(userId),
+        500,
+        "INTERNAL_ERROR",
+        "Internal error",
+      );
+      assert.deepEqual(
+        await database.db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.userId, userId)),
+        [],
+      );
+    } finally {
+      await database.db.execute(sql`
+        alter table session_refresh_tokens drop constraint ck_test_reject_refresh_insert
+      `);
+    }
+  });
 });

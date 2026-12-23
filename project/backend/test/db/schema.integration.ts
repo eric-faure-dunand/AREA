@@ -21,6 +21,8 @@ import {
   accountConfirmationTokens,
   externalIdentities,
   serviceConnections,
+  sessionRefreshTokens,
+  sessions,
   users,
 } from "../../db/schema";
 
@@ -95,13 +97,15 @@ describe("Migration des comptes PostgreSQL", () => {
     await pool?.end();
   });
 
-  it("crée les tables des comptes et des connexions sur une base vide", async () => {
+  it("crée les tables des comptes, des connexions et des sessions sur une base vide", async () => {
     assert.deepEqual(await db.select().from(users), []);
     assert.deepEqual(await db.select().from(externalIdentities), []);
     assert.deepEqual(await db.select().from(serviceConnections), []);
+    assert.deepEqual(await db.select().from(sessions), []);
+    assert.deepEqual(await db.select().from(sessionRefreshTokens), []);
   });
 
-  it("met à niveau une base U3 à U5 peuplée en conservant toutes ses données", async () => {
+  it("ajoute les sessions à une base peuplée jusqu'à C4 sans perdre de données", async () => {
     await pool.query("CREATE DATABASE locale_upgrade");
     const upgradeUrl = new URL(databaseUrl);
     upgradeUrl.pathname = "/locale_upgrade";
@@ -111,13 +115,17 @@ describe("Migration des comptes PostgreSQL", () => {
     );
 
     try {
-      // Rejoue la migration historique et son entrée de journal sans les modifier.
+      // Rejoue par étapes les migrations historiques et leurs entrées de journal.
       const journalPath = join(MIGRATIONS_FOLDER, "meta", "_journal.json");
       const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
         entries: { tag: string }[];
       };
-      const [firstMigration, localeMigration, confirmationMigration] =
-        journal.entries;
+      const [
+        firstMigration,
+        localeMigration,
+        confirmationMigration,
+        connectionsMigration,
+      ] = journal.entries;
       assert.equal(
         firstMigration.tag,
         "0000_account_and_external_identity_schema",
@@ -228,6 +236,20 @@ describe("Migration des comptes PostgreSQL", () => {
       );
       assert.equal(beforeConnections.relation, null);
 
+      assert.equal(connectionsMigration.tag, "0003_service_connections");
+      await applyHistoricalMigrations(journal.entries.slice(0, 4));
+      assert.deepEqual(await upgraded.select().from(serviceConnections), []);
+      const [connection] = await upgraded
+        .insert(serviceConnections)
+        .values({ userId: localAccount.id, ...DISCORD_CONNECTION })
+        .returning();
+      const {
+        rows: [beforeSessions],
+      } = await upgradePool.query<{ relation: string | null }>(
+        "SELECT to_regclass('public.sessions') AS relation",
+      );
+      assert.equal(beforeSessions.relation, null);
+
       migrate(upgradeUrl.href);
 
       assert.deepEqual(
@@ -246,7 +268,11 @@ describe("Migration des comptes PostgreSQL", () => {
         await upgraded.select().from(accountConfirmationTokens),
         [confirmation],
       );
-      assert.deepEqual(await upgraded.select().from(serviceConnections), []);
+      assert.deepEqual(await upgraded.select().from(serviceConnections), [
+        connection,
+      ]);
+      assert.deepEqual(await upgraded.select().from(sessions), []);
+      assert.deepEqual(await upgraded.select().from(sessionRefreshTokens), []);
     } finally {
       await upgradePool.end();
       await rm(initialMigrations, { recursive: true, force: true });
@@ -663,6 +689,153 @@ describe("Migration des comptes PostgreSQL", () => {
     assert.equal(remaining[0].sub, "a-conserver");
   });
 
+  it("valide le rattachement, l'expiration et l'état de révocation d'une session", async () => {
+    const user = await createLocalUser("session-constraints");
+    await assert.rejects(
+      db.insert(sessions).values({
+        userId: "00000000-0000-0000-0000-000000000000",
+        expiresAt: EXPIRES_AT,
+      }),
+      isConstraintViolation("23503", "fk_sessions_user_id"),
+    );
+    await assert.rejects(
+      db.insert(sessions).values({
+        userId: user.id,
+        createdAt: EXPIRES_AT,
+        expiresAt: EXPIRES_AT,
+      }),
+      isConstraintViolation("23514", "ck_sessions_expiration"),
+    );
+
+    const [session] = await db
+      .insert(sessions)
+      .values({ userId: user.id, expiresAt: EXPIRES_AT })
+      .returning();
+    assert.equal(session.revokedAt, null);
+    assert.deepEqual(session.expiresAt, EXPIRES_AT);
+    assert.ok(session.createdAt < session.expiresAt);
+    const revokedAt = new Date();
+    const [revoked] = await db
+      .update(sessions)
+      .set({ revokedAt })
+      .where(eq(sessions.id, session.id))
+      .returning();
+    assert.deepEqual(revoked, { ...session, revokedAt });
+  });
+
+  it("conserve l'historique avec une empreinte unique et un seul jeton non consommé par session", async () => {
+    const user = await createLocalUser("session-history");
+    const [session, second] = await db
+      .insert(sessions)
+      .values([
+        { userId: user.id, expiresAt: EXPIRES_AT },
+        { userId: user.id, expiresAt: EXPIRES_AT },
+      ])
+      .returning();
+    const tokenHash = "1".repeat(64);
+    const nextHash = "2".repeat(64);
+    await assert.rejects(
+      db
+        .insert(sessionRefreshTokens)
+        .values({ sessionId: session.id, tokenHash: "jeton-brut-factice" }),
+      isConstraintViolation("23514", "ck_session_refresh_tokens_hash"),
+    );
+    await assert.rejects(
+      db.insert(sessionRefreshTokens).values({
+        sessionId: "00000000-0000-0000-0000-000000000000",
+        tokenHash,
+      }),
+      isConstraintViolation("23503", "fk_session_refresh_tokens_session_id"),
+    );
+
+    const [current] = await db
+      .insert(sessionRefreshTokens)
+      .values({ sessionId: session.id, tokenHash })
+      .returning();
+    assert.equal(current.consumedAt, null);
+    await assert.rejects(
+      db
+        .insert(sessionRefreshTokens)
+        .values({ sessionId: session.id, tokenHash: nextHash }),
+      isConstraintViolation("23505", "uq_session_refresh_tokens_unconsumed"),
+    );
+
+    const consumedAt = new Date();
+    await db
+      .update(sessionRefreshTokens)
+      .set({ consumedAt })
+      .where(eq(sessionRefreshTokens.id, current.id));
+    const [next] = await db
+      .insert(sessionRefreshTokens)
+      .values({ sessionId: session.id, tokenHash: nextHash })
+      .returning();
+    await assert.rejects(
+      db
+        .insert(sessionRefreshTokens)
+        .values({ sessionId: second.id, tokenHash }),
+      isConstraintViolation("23505", "uq_session_refresh_tokens_hash"),
+    );
+    await db
+      .insert(sessionRefreshTokens)
+      .values({ sessionId: second.id, tokenHash: "3".repeat(64) });
+    assert.deepEqual(
+      await db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.tokenHash, tokenHash)),
+      [{ ...current, consumedAt }],
+    );
+    assert.equal(next.consumedAt, null);
+  });
+
+  it("supprime les sessions et leurs empreintes avec le compte en préservant un autre compte", async () => {
+    const first = await createLocalUser("session-cascade");
+    const other = await createLocalUser("session-cascade-other");
+    const [removed, preserved] = await db
+      .insert(sessions)
+      .values([
+        { userId: first.id, expiresAt: EXPIRES_AT },
+        { userId: other.id, expiresAt: EXPIRES_AT },
+      ])
+      .returning();
+    const tokens = await db
+      .insert(sessionRefreshTokens)
+      .values([
+        {
+          sessionId: removed.id,
+          tokenHash: "4".repeat(64),
+          consumedAt: new Date(),
+        },
+        { sessionId: removed.id, tokenHash: "5".repeat(64) },
+        { sessionId: preserved.id, tokenHash: "6".repeat(64) },
+      ])
+      .returning();
+
+    await db.delete(users).where(eq(users.id, first.id));
+    assert.deepEqual(
+      await db.select().from(sessions).where(eq(sessions.userId, first.id)),
+      [],
+    );
+    assert.deepEqual(
+      await db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, removed.id)),
+      [],
+    );
+    assert.deepEqual(
+      await db.select().from(sessions).where(eq(sessions.userId, other.id)),
+      [preserved],
+    );
+    assert.deepEqual(
+      await db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, preserved.id)),
+      [tokens[2]],
+    );
+  });
+
   it("réapplique la commande sans dupliquer la migration ni les données", async () => {
     const user = await createLocalUser("reapplication");
     const [connection] = await db
@@ -676,6 +849,21 @@ describe("Migration des comptes PostgreSQL", () => {
         tokenHash: "f".repeat(64),
         expiresAt: EXPIRES_AT,
       })
+      .returning();
+    const [session] = await db
+      .insert(sessions)
+      .values({ userId: user.id, expiresAt: EXPIRES_AT })
+      .returning();
+    const refreshTokens = await db
+      .insert(sessionRefreshTokens)
+      .values([
+        {
+          sessionId: session.id,
+          tokenHash: "7".repeat(64),
+          consumedAt: new Date(),
+        },
+        { sessionId: session.id, tokenHash: "8".repeat(64) },
+      ])
       .returning();
     const usersBefore = await db.select({ total: count() }).from(users);
     const identitiesBefore = await db
@@ -696,6 +884,16 @@ describe("Migration des comptes PostgreSQL", () => {
 
     const journalAfter = await pool.query(journalQuery);
     assert.deepEqual(journalAfter.rows, journalBefore.rows);
+    assert.deepEqual(
+      await db.select().from(sessions).where(eq(sessions.userId, user.id)),
+      [session],
+    );
+    const persistedTokens = await db
+      .select()
+      .from(sessionRefreshTokens)
+      .where(eq(sessionRefreshTokens.sessionId, session.id))
+      .orderBy(sessionRefreshTokens.tokenHash);
+    assert.deepEqual(persistedTokens, refreshTokens);
     assert.deepEqual(
       await db
         .select()

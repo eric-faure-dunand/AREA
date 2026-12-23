@@ -34,6 +34,8 @@ Les tâches ne dépendent pas de la technologie serveur retenue.
 | Session | Jeton d'accès court et jeton de rafraîchissement avec rotation, révocable | Détaillé dans [PropositionArchi_Hilal.md](../archi/PropositionArchi_Hilal.md#5-session-sur-le-téléphone) ; même mécanisme pour le web et le mobile |
 | Email en développement | Boîte de réception de test locale dans Docker Compose (par exemple Mailpit) | Tester la confirmation sans envoyer de vrais emails |
 
+La décision sur la [connexion locale et les sessions](../../architecture/decisions/ADR-007-local-login-sessions.md) précise le contrat commun au web et au mobile.
+
 ## 3. Lien entre identités externes et utilisateurs locaux
 
 C'est le point que le sujet demande de documenter. Une identité externe est identifiée par le couple **(fournisseur, `sub`)**, où `sub` est l'identifiant stable que renvoie le fournisseur. Ce couple est **unique** en base (table `external_identities`). Un utilisateur local peut avoir plusieurs identités externes.
@@ -67,7 +69,7 @@ Estimations en story points (Fibonacci). « Mobile » renvoie aux tâches déjà
 | U3 | Tables `users` (email et identifiant uniques, hash du mot de passe facultatif, confirmé) et `external_identities` (unique `(fournisseur, sub)`) | 2 | Ana | 1 | Choix de la persistance | Migration commitée ; un doublon d'email ou de `(fournisseur, sub)` est refusé par la base |
 | U4 | Inscription locale : validation des champs, hachage Argon2id, compte non confirmé | 3 | Ana | 1 | U3 | Le mot de passe n'apparaît ni en base ni dans les logs ; un email déjà pris renvoie une erreur décrite dans l'OpenAPI |
 | U5 | Confirmation par email : jeton à usage unique valable 24 h, renvoi du lien, boîte de test dans Docker Compose | 3 | Ana | 1 | U4 | Un lien utilisé deux fois ou expiré est refusé ; l'email est visible dans la boîte de test |
-| U6 | Connexion locale : refus si non confirmé, message générique, émission des jetons de session | 3 | Eric | 2 | U4, U5 | Un mauvais mot de passe et un compte inexistant renvoient le même message |
+| U6 | Connexion locale : refus si non confirmé, message générique, émission des jetons de session | 3 | Ana | 2 | U4, U5 | Un mauvais mot de passe et un compte inexistant renvoient le même message |
 | U7 | Rafraîchissement avec rotation et déconnexion (révocation du jeton de rafraîchissement) | 3 | Ana | 2 | U6 | Un jeton de rafraîchissement déjà utilisé est refusé ; après déconnexion, il ne fonctionne plus |
 | U8 | Protection des routes : toute route privée exige un jeton valide ; réponse 401 décrite dans l'OpenAPI | 2 | Ana | 2 | U6 | Un test appelle chaque route privée sans jeton et obtient 401 |
 
@@ -103,8 +105,8 @@ Côté mobile : M6 (inscription), M7 (connexion locale), M8 (OIDC).
 
 | Membre | Points |
 |---|---|
-| Eric | 13 |
-| Ana | 18 |
+| Eric | 10 |
+| Ana | 21 |
 | Soha | 5 |
 | Hilal | 4 |
 | Florent | 3 |

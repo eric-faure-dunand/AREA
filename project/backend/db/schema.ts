@@ -3,11 +3,13 @@ import {
   boolean,
   check,
   foreignKey,
+  index,
   pgTable,
   primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -135,6 +137,62 @@ export const serviceConnections = pgTable(
         nullif(${table.refreshTokenEncrypted}, ''),
         nullif(${table.webhookUrlEncrypted}, '')
       ) is not null`,
+    ),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").defaultRandom().notNull(),
+    userId: uuid("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ name: "pk_sessions", columns: [table.id] }),
+    foreignKey({
+      name: "fk_sessions_user_id",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    index("idx_sessions_user_id").on(table.userId),
+    check(
+      "ck_sessions_expiration",
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
+  ],
+);
+
+export const sessionRefreshTokens = pgTable(
+  "session_refresh_tokens",
+  {
+    id: uuid("id").defaultRandom().notNull(),
+    sessionId: uuid("session_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ name: "pk_session_refresh_tokens", columns: [table.id] }),
+    foreignKey({
+      name: "fk_session_refresh_tokens_session_id",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("cascade"),
+    unique("uq_session_refresh_tokens_hash").on(table.tokenHash),
+    index("idx_session_refresh_tokens_session_id").on(table.sessionId),
+    uniqueIndex("uq_session_refresh_tokens_unconsumed")
+      .on(table.sessionId)
+      .where(sql`${table.consumedAt} is null`),
+    check(
+      "ck_session_refresh_tokens_hash",
+      sql`${table.tokenHash} ~ '^[0-9a-f]{64}$'`,
     ),
   ],
 );

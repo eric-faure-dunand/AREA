@@ -107,7 +107,7 @@ describe("service authorization metadata", () => {
     });
   });
 
-  it("distinguishes the NASA server key from Open-Meteo's anonymous access", () => {
+  it("distinguishes NASA's server key from Open-Meteo's keyless access", () => {
     assert.deepEqual(SERVICE_AUTHORIZATIONS.nasa, {
       authorization: "serverApiKey",
       connection: "none",

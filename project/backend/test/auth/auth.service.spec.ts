@@ -12,6 +12,7 @@ import { AccountConfirmationService } from "../../src/auth/accountConfirmation.s
 import { AccountConfirmationEmailService } from "../../src/auth/accountConfirmationEmail.service";
 import { AuthModule } from "../../src/auth/auth.module";
 import { AuthService } from "../../src/auth/auth.service";
+import { LoginDto } from "../../src/auth/dto/login.dto";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { DatabaseService } from "../../src/database/database.service";
@@ -21,7 +22,7 @@ import { DatabaseService } from "../../src/database/database.service";
 const INPUT = Object.assign(new RegisterDto(), {
   email: "alice@example.test",
   username: "AliceDev",
-  password: "  Mot de Passe É🔐  ",
+  password: "  Mot de Passe É\u{1F510}  ",
   locale: "fr",
 });
 const HASH = "hash-factice";
@@ -36,12 +37,12 @@ function databaseError(code: string, constraint?: string): DrizzleQueryError {
 }
 
 async function expectError(
-  registration: Promise<unknown>,
+  operation: Promise<unknown>,
   status: number,
   code: string,
   message: string,
 ): Promise<void> {
-  await assert.rejects(registration, (error: unknown) => {
+  await assert.rejects(operation, (error: unknown) => {
     assert.ok(error instanceof HttpException);
     assert.equal(error.getStatus(), status);
     assert.deepEqual(error.getResponse(), { code, message });
@@ -91,7 +92,7 @@ describe("AuthService.register", () => {
     }
   });
 
-  it("injecte les services, persiste le compte non confirmé et projette id et email", async () => {
+  it("crée un compte non confirmé et retourne son identifiant et son email", async () => {
     const result = await service.register(
       Object.assign(new RegisterDto(), INPUT, {
         confirmed: true,
@@ -216,5 +217,120 @@ describe("AuthService.register", () => {
       "Internal error",
     );
     assert.equal(insert.mock.callCount(), 0);
+  });
+});
+
+describe("AuthService.verifyLocalCredentials", () => {
+  let moduleRef: TestingModule;
+  let service: AuthService;
+  const account = {
+    id: REGISTERED_USER.id,
+    confirmed: true,
+    passwordHash: HASH,
+  };
+  type Account = Omit<typeof account, "passwordHash"> & {
+    passwordHash: string | null;
+  };
+  const limit = mock.fn<() => Promise<Account[]>>(() =>
+    Promise.resolve([account]),
+  );
+  const verify = mock.fn<PasswordService["verify"]>(() =>
+    Promise.resolve(true),
+  );
+  const input = Object.assign(new LoginDto(), {
+    identifier: INPUT.email,
+    password: INPUT.password,
+  });
+
+  beforeEach(async () => {
+    moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+      .overrideProvider(DatabaseService)
+      .useValue({
+        db: { select: () => ({ from: () => ({ where: () => ({ limit }) }) }) },
+      })
+      .overrideProvider(PasswordService)
+      .useValue({ verify })
+      .compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  afterEach(async () => {
+    await moduleRef.close();
+    limit.mock.resetCalls();
+    verify.mock.resetCalls();
+  });
+
+  it("vérifie le mot de passe original et ne transmet que l'identifiant du compte", async () => {
+    assert.deepEqual(await service.verifyLocalCredentials(input), {
+      id: account.id,
+    });
+    assert.deepEqual(verify.mock.calls[0].arguments, [input.password, HASH]);
+  });
+
+  it("vérifie un hash factice valide pour les comptes absents ou sans mot de passe", async () => {
+    for (const accounts of [[], [{ ...account, passwordHash: null }]]) {
+      limit.mock.mockImplementationOnce(() => Promise.resolve(accounts));
+
+      // Même une correspondance avec le hash factice ne peut ouvrir une session.
+      await expectError(
+        service.verifyLocalCredentials(input),
+        401,
+        "INVALID_CREDENTIALS",
+        "Invalid credentials",
+      );
+    }
+
+    assert.equal(verify.mock.callCount(), 2);
+    const [password, dummyHash] = verify.mock.calls[0].arguments;
+    assert.equal(password, input.password);
+    assert.deepEqual(verify.mock.calls[1].arguments, [password, dummyHash]);
+    assert.match(dummyHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    assert.equal(
+      await new PasswordService().verify(password, dummyHash),
+      false,
+    );
+  });
+
+  it("vérifie la confirmation uniquement après un mot de passe correct", async () => {
+    const unconfirmed = { ...account, confirmed: false };
+    limit.mock.mockImplementationOnce(() => Promise.resolve([unconfirmed]));
+    verify.mock.mockImplementationOnce(() => Promise.resolve(false));
+    await expectError(
+      service.verifyLocalCredentials(input),
+      401,
+      "INVALID_CREDENTIALS",
+      "Invalid credentials",
+    );
+
+    limit.mock.mockImplementationOnce(() => Promise.resolve([unconfirmed]));
+    await expectError(
+      service.verifyLocalCredentials(input),
+      403,
+      "ACCOUNT_NOT_CONFIRMED",
+      "Account not confirmed",
+    );
+  });
+
+  it("masque les détails des erreurs PostgreSQL et Argon2id", async () => {
+    limit.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error(input.identifier)),
+    );
+    await expectError(
+      service.verifyLocalCredentials(input),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.equal(verify.mock.callCount(), 0);
+
+    verify.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error(input.password)),
+    );
+    await expectError(
+      service.verifyLocalCredentials(input),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
   });
 });

@@ -449,3 +449,116 @@ test/
 Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur), `dist/db/` (schéma) et `dist/test/` (tests). L'image contient le serveur et le schéma compilés.
 
 Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.
+
+### Émission interne des sessions AREA (U6)
+
+Le service NestJS `SessionService.issue(userId)` ouvre une session pour un
+compte déjà authentifié, local ou OIDC. Il renvoie `accessToken`,
+`refreshToken` et `expiresIn` en secondes après validation de la transaction.
+L'émetteur crée une session valable au plus 30 jours et conserve uniquement
+l'empreinte SHA-256 du jeton de rafraîchissement aléatoire de 32 octets.
+Un échec de signature ou d'écriture annule la transaction.
+
+| Variable              | Valeur attendue                                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SIGNING_KEY` | 32 octets aléatoires encodés en base64url canonique sans padding (43 caractères). Clé dédiée à AREA, fournie à l'environnement du processus via la gestion des secrets. Aucune valeur par défaut. |
+
+Une clé absente ou invalide bloque l'émission avec `INTERNAL_ERROR`.
+Le démarrage du serveur et les routes existantes restent disponibles.
+Compose transmet cette variable au conteneur serveur.
+Changer la clé invalide les JWT d'accès signés avec la clé précédente.
+Pour générer une clé dans un environnement de confiance et l'enregistrer
+dans le gestionnaire de secrets, utiliser le générateur de Node.js :
+
+```sh
+node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))'
+```
+
+`jose` fournit la signature et la validation JWT, avec types TypeScript
+inclus et sans dépendance transitive. Le build CommonJS est pris en charge
+à partir de Node 22.12 via `require(esm)`. `jsonwebtoken` est une alternative
+CommonJS qui requiert des types séparés. `@nestjs/jwt` fournit une intégration
+NestJS autour de `jsonwebtoken`. L'injection de configuration est déjà
+assurée par le module Auth. [jose](https://github.com/panva/jose)
+· [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken)
+· [NestJS JWT](https://github.com/nestjs/jwt)
+
+La politique fixe HS256, le type `area-access+jwt`, l'émetteur `area` et
+l'audience `area-api`. Les seuls autres claims sont l'identifiant du compte
+(`sub`), celui de la session (`sid`), l'émission (`iat`) et l'expiration
+(`exp`). La durée est bornée à 15 minutes et à l'échéance absolue de la
+session. `SessionAccessTokenService` fournit à U7 la signature et à U8 la
+validation du JWT. U8 devra également vérifier le statut en base avant
+d'autoriser un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
+
+### Connexion locale HTTP
+
+`POST /api/auth/login` reçoit `{ identifier, password }`. Depuis le
+web, envoyer la requête depuis l'origine exacte définie dans
+`WEB_ORIGIN`. Le serveur répond `{ user }` et pose les cookies
+`area_session` et `area_refresh`. En production, utiliser une origine
+HTTPS. Depuis le client mobile natif, envoyer `X-Area-Client: mobile`
+sans cookie de session ni Bearer préexistant. La réponse contient
+`{ user, tokens }` et aucun cookie.
+
+Un en-tête d'origine manquant ou différent sur une requête navigateur
+produit `403 CSRF_ORIGIN_DENIED`, y compris si le mode mobile est demandé.
+Les transports mixtes sont refusés avec `400 VALIDATION_ERROR`. Les
+succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
+contrat et la proposition de limitation des tentatives sont décrits
+dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).
+
+#### Vérification Docker du login (U6, lot 4B)
+
+Depuis la racine du dépôt, avec Node.js, les dépendances web et Chromium
+installés, Docker Compose v2, OpenSSL et curl :
+
+```sh
+cd project/web
+npm ci
+npx playwright install chromium
+cd ../..
+sh test/testLoginStack.sh
+```
+
+Le script démarre un projet Compose temporaire avec PostgreSQL 16, les
+migrations et les images finales du serveur et du web. Le serveur
+utilise le rôle `area_server`. Le proxy HTTPS de test écoute sur
+`127.0.0.1:18443` par défaut (modifiable via `LOGIN_STACK_TLS_PORT`).
+Le certificat autosigné est réservé au navigateur de test et les
+ports des conteneurs sont attribués sur la boucle locale. Le script
+utilise des données fictives et supprime ses ressources à la fin.
+
+Résultats observés le 23/12/2026 sur la branche U6 :
+
+- Chromium a soumis le formulaire du client web via nginx au backend
+  réel. En HTTPS, l'origine correspondait à `WEB_ORIGIN`, la réponse
+  était `{ user }` avec `Cache-Control: no-store`, et les deux cookies
+  étaient `HttpOnly`, `Secure`, `SameSite=Lax`, sans `Domain`, avec
+  leurs chemins respectifs. Le client affichait le compte connecté.
+- Une requête HTTP native simulée avec `X-Area-Client: mobile` a reçu
+  `{ user, tokens }` sans cookie. Le script ne construit pas l'APK et
+  ne vérifie pas le stockage sécurisé sur Android.
+- Les refus d'identifiants, de compte non confirmé, d'origine et de
+  transport mixte, ainsi que le JSON malformé, ont renvoyé les erreurs
+  attendues. PostgreSQL comptait zéro session et zéro empreinte après
+  ces refus. Les deux connexions réussies ont créé deux sessions et
+  deux empreintes correspondantes. Les marqueurs de mot de passe,
+  d'identité externe et de jetons étaient absents des journaux des
+  conteneurs contrôlés.
+- Après connexion, `GET /api/me` répondait encore `404`. Le client web
+  utilise cette route au chargement pour restaurer son état de session.
+  Le test valide le login et l'émission des cookies. La restauration
+  après rechargement, la rotation et la déconnexion restent à intégrer.
+
+Le refus d'origine `403 CSRF_ORIGIN_DENIED` est observable sur la stack
+mais manque dans l'énumération du `403` de `POST /api/auth/login`.
+Le commentaire d'en-tête d'`openapi.yaml` désigne `npm run openapi`, absent
+du backend et de la branche distante `openapi` consultée. Avec l'équipe,
+retrouver ou rétablir d'abord le générateur et sa source serveur, puis
+déclarer les deux codes `403` et les réponses web et mobile avant de
+régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
+puis `npm run api:check` depuis `project/mobile`. Le web génère encore
+ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
+serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
+de ces fichiers générés.

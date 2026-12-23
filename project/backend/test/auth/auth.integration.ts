@@ -18,6 +18,7 @@ import {
 } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
+import { LoginDto } from "../../src/auth/dto/login.dto";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
@@ -40,7 +41,7 @@ function assertConflict(error: unknown, code: string): void {
   assert.equal(error.cause, undefined);
 }
 
-describe("Inscription locale sur PostgreSQL", () => {
+describe("Comptes locaux sur PostgreSQL", () => {
   let moduleRef: TestingModule;
   let app: INestApplication<App>;
   let auth: AuthService;
@@ -421,4 +422,133 @@ describe("Inscription locale sur PostgreSQL", () => {
       assert.deepEqual(accounts, [success.body]);
     });
   }
+
+  function verifyLocalCredentials(identifier: string, password = PASSWORD) {
+    return auth.verifyLocalCredentials(
+      Object.assign(new LoginDto(), { identifier, password }),
+    );
+  }
+
+  async function expectLoginError(
+    operation: Promise<unknown>,
+    status: number,
+    code: string,
+    message: string,
+  ): Promise<void> {
+    await assert.rejects(operation, (error: unknown) => {
+      assert.ok(error instanceof HttpException);
+      assert.equal(error.getStatus(), status);
+      assert.deepEqual(error.getResponse(), { code, message });
+      return true;
+    });
+  }
+
+  it("connecte par email normalisé ou username exact en préservant le mot de passe", async () => {
+    const [account] = await database.db
+      .insert(users)
+      .values({
+        email: "local-login@example.test",
+        username: "LocalLogin",
+        passwordHash: await passwords.hash(PASSWORD),
+        confirmed: true,
+      })
+      .returning({ id: users.id });
+
+    assert.deepEqual(
+      await verifyLocalCredentials("  LOCAL-LOGIN@EXAMPLE.TEST  "),
+      account,
+    );
+    assert.deepEqual(await verifyLocalCredentials("  LocalLogin  "), account);
+    for (const [identifier, password] of [
+      ["locallogin", PASSWORD],
+      ["LocalLogin", PASSWORD.trim()],
+    ]) {
+      await expectLoginError(
+        verifyLocalCredentials(identifier, password),
+        401,
+        "INVALID_CREDENTIALS",
+        "Invalid credentials",
+      );
+    }
+  });
+
+  it("réserve les identifiants au format email à la recherche par email", async () => {
+    const collision = "login-collision@example.test";
+    const usernamePassword = "Mot de passe fictif du username";
+    const [emailAccount] = await database.db
+      .insert(users)
+      .values([
+        {
+          email: collision,
+          username: "LoginCollision",
+          passwordHash: await passwords.hash(PASSWORD),
+          confirmed: true,
+        },
+        {
+          email: "login-other@example.test",
+          username: collision,
+          passwordHash: await passwords.hash(usernamePassword),
+          confirmed: true,
+        },
+        {
+          email: "login-orphan-owner@example.test",
+          username: "login-orphan@example.test",
+          passwordHash: await passwords.hash(PASSWORD),
+          confirmed: true,
+        },
+      ])
+      .returning({ id: users.id });
+
+    assert.deepEqual(await verifyLocalCredentials(collision), emailAccount);
+    await expectLoginError(
+      verifyLocalCredentials(collision, usernamePassword),
+      401,
+      "INVALID_CREDENTIALS",
+      "Invalid credentials",
+    );
+    await expectLoginError(
+      verifyLocalCredentials("login-orphan@example.test"),
+      401,
+      "INVALID_CREDENTIALS",
+      "Invalid credentials",
+    );
+  });
+
+  it("renvoie le même 401 pour un compte inconnu, OIDC seul ou un mauvais mot de passe", async () => {
+    const [oidcAccount] = await database.db
+      .insert(users)
+      .values([
+        {
+          email: "login-oidc@example.test",
+          username: "LoginOidc",
+          confirmed: true,
+        },
+        {
+          email: "login-pending@example.test",
+          username: "LoginPending",
+          passwordHash: await passwords.hash(PASSWORD),
+        },
+      ])
+      .returning({ id: users.id });
+    await database.db.insert(externalIdentities).values({
+      userId: oidcAccount.id,
+      provider: "google",
+      sub: "local-login-oidc-fixture",
+    });
+
+    for (const identifier of ["UnknownLogin", "LoginOidc", "LoginPending"]) {
+      await expectLoginError(
+        verifyLocalCredentials(identifier, "Mot de passe incorrect"),
+        401,
+        "INVALID_CREDENTIALS",
+        "Invalid credentials",
+      );
+    }
+    await expectLoginError(
+      verifyLocalCredentials("LoginPending"),
+      403,
+      "ACCOUNT_NOT_CONFIRMED",
+      "Account not confirmed",
+    );
+  });
 });

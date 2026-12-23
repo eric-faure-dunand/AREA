@@ -18,6 +18,7 @@ services:
       SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
       MAIL_FROM: "${MAIL_FROM:-}"
       WEB_ORIGIN: "${WEB_ORIGIN:-}"
+      SESSION_SIGNING_KEY: "${SESSION_SIGNING_KEY:-}"
     # Le serveur démarre sur une base prête et migrée. À l'arrêt, Compose suit
     # l'ordre inverse : le serveur s'arrête avant la base.
     depends_on:

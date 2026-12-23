@@ -5,7 +5,7 @@ import { DatabaseService } from "../../database/database.service";
 import { SessionAccessTokenService } from "./sessionAccessToken.service";
 
 const REFRESH_TOKEN_BYTES = 32;
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 @Injectable()

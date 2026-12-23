@@ -465,7 +465,7 @@ Un échec de signature ou d'écriture annule la transaction.
 
 Une clé absente ou invalide bloque l'émission avec `INTERNAL_ERROR`.
 Le démarrage du serveur et les routes existantes restent disponibles.
-Le raccordement de la variable à Compose relève du raccordement HTTP.
+Compose transmet cette variable au conteneur serveur.
 Changer la clé invalide les JWT d'accès signés avec la clé précédente.
 Pour générer une clé dans un environnement de confiance et l'enregistrer
 dans le gestionnaire de secrets, utiliser le générateur de Node.js :
@@ -490,3 +490,20 @@ l'audience `area-api`. Les seuls autres claims sont l'identifiant du compte
 session. `SessionAccessTokenService` fournit à U7 la signature et à U8 la
 validation du JWT. U8 devra également vérifier le statut en base avant
 d'autoriser un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
+
+### Connexion locale HTTP
+
+`POST /api/auth/login` reçoit `{ identifier, password }`. Depuis le
+web, envoyer la requête depuis l'origine exacte définie dans
+`WEB_ORIGIN`. Le serveur répond `{ user }` et pose les cookies
+`area_session` et `area_refresh`. En production, utiliser une origine
+HTTPS. Depuis le client mobile natif, envoyer `X-Area-Client: mobile`
+sans cookie de session ni Bearer préexistant. La réponse contient
+`{ user, tokens }` et aucun cookie.
+
+Un en-tête d'origine manquant ou différent sur une requête navigateur
+produit `403 CSRF_ORIGIN_DENIED`, y compris si le mode mobile est demandé.
+Les transports mixtes sont refusés avec `400 VALIDATION_ERROR`. Les
+succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
+contrat et la proposition de limitation des tentatives sont décrits
+dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).

@@ -561,6 +561,67 @@ describe("Comptes locaux sur PostgreSQL", () => {
     );
   });
 
+  it("ouvre une vraie session HTTP et n'expose que les champs publics du compte", async () => {
+    const [account] = await database.db
+      .insert(users)
+      .values({
+        email: "http-login@example.test",
+        username: "HttpLogin",
+        passwordHash: await passwords.hash(PASSWORD),
+        confirmed: true,
+      })
+      .returning();
+    await database.db.insert(externalIdentities).values({
+      userId: account.id,
+      provider: "google",
+      sub: "subject-factice-prive",
+    });
+    const input = {
+      identifier: " HTTP-LOGIN@EXAMPLE.TEST ",
+      password: PASSWORD,
+    };
+    const user = {
+      id: account.id,
+      email: account.email,
+      username: account.username,
+      identities: [{ provider: "google" }],
+    };
+    await request(app.getHttpServer())
+      .post("/api/auth/login")
+      .set("Origin", "https://web.example.test")
+      .send(input)
+      .expect(200)
+      .expect({ user });
+
+    const response = await request(app.getHttpServer())
+      .post("/api/auth/login")
+      .set("X-Area-Client", "mobile")
+      .send(input)
+      .expect(200);
+    const body = response.body as {
+      user: typeof user;
+      tokens: { accessToken: string; refreshToken: string; expiresIn: number };
+    };
+    assert.deepEqual(body.user, user);
+    assert.deepEqual(Object.keys(body).sort(), ["tokens", "user"]);
+    assert.deepEqual(Object.keys(body.tokens).sort(), [
+      "accessToken",
+      "expiresIn",
+      "refreshToken",
+    ]);
+    const identity = await accessTokens.verify(body.tokens.accessToken);
+    assert.ok(identity);
+    assert.equal(identity.userId, account.id);
+    const [refresh] = await database.db
+      .select()
+      .from(sessionRefreshTokens)
+      .where(eq(sessionRefreshTokens.sessionId, identity.sessionId));
+    assert.equal(
+      refresh.tokenHash,
+      createHash("sha256").update(body.tokens.refreshToken).digest("hex"),
+    );
+  });
+
   async function createSessionUser(username: string): Promise<string> {
     const [user] = await database.db
       .insert(users)

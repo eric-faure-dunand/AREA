@@ -125,6 +125,29 @@ Les requêtes navigateur vers le mode mobile restent soumises à la
 politique d'origine. Le contrôle doit être testé avec un en-tête mobile
 forgé et sur le login avant même l'émission d'un cookie.
 
+### Politique HTTP du login
+
+Le login web exige un en-tête `Origin` égal à l'origine canonique
+configurée dans `WEB_ORIGIN`. Une valeur absente, `null` ou différente
+est refusée, même pour un premier login. Une requête en mode mobile
+qui fournit `Origin`, `Referer` ou un en-tête Fetch Metadata est soumise
+au même contrôle. Le mobile natif peut appeler sans ces en-têtes.
+Aucun en-tête de mode ne dispense une requête navigateur du contrôle.
+Le refus d'origine retourne `403 CSRF_ORIGIN_DENIED` avant la
+vérification des identifiants.
+
+Le login accepte le cookie éventuel d'une session web précédente pour
+permettre une nouvelle connexion. Il refuse un en-tête `Authorization`,
+une valeur de `X-Area-Client` autre que `mobile` ou une requête mobile
+avec un cookie de session, avec `400 VALIDATION_ERROR`.
+
+Les deux cookies web sont `HttpOnly`, `SameSite=Lax`, sans attribut
+`Domain` et `Secure` en production. `area_session` a le chemin `/api`
+et la durée de vie du JWT. `area_refresh` a le chemin `/api/auth` pour
+couvrir `/token` et `/logout`, avec une durée de 30 jours à l'émission.
+L'échéance absolue en base reste la référence. Les réponses de session
+portent `Cache-Control: no-store`.
+
 ### Compatibilité avec OIDC
 
 Séparer la preuve d'identité de l'émission de session AREA. U9 vérifie
@@ -148,8 +171,9 @@ web entre onglets ou gérer la perte de session.
 
 - `/api/auth/login` : préciser les deux formes du succès et l'émission
   des cookies pour le web. Documenter la règle de sélection par identifiant,
-  le rejet des transports mixtes et la réponse de refus CSRF une fois
-  son code fixé.
+  le rejet des transports mixtes et ajouter `CSRF_ORIGIN_DENIED` aux
+  réponses 403. La spécification actuelle ne décrit que
+  `ACCOUNT_NOT_CONFIRMED` pour ce statut.
 - `/api/auth/token` : rendre le corps facultatif pour le mode web.
   Florent envoie déjà un POST sans corps. Le refresh doit être requis
   dans le corps en mode mobile. Documenter les réponses de rotation.
@@ -162,17 +186,28 @@ web entre onglets ou gérer la perte de session.
   placer en stockage sécurisé et gérer la rotation. Le support Bearer
   existe déjà dans le client API. Coordonner ce raccordement avec Hilal.
 
-Le mécanisme CSRF exact (contrôle strict d'origine et éventuel jeton
-dédié), le code HTTP et le code d'erreur associés, les noms et attributs
-détaillés des cookies, la bibliothèque JWT et la gestion des clés restent
-à préciser avant le raccordement HTTP. La politique de limitation des
-tentatives et le nettoyage des empreintes restent également à définir.
-L'OpenAPI et les types générés évolueront via les outils du dépôt.
+Le contrôle d'origine ci-dessus est retenu pour le login. U7 et U8
+devront préciser son extension aux autres mutations authentifiées par
+cookie et évaluer la nécessité d'un jeton CSRF complémentaire.
+Le nettoyage des empreintes reste à définir. Le générateur OpenAPI
+backend annoncé par le dépôt n'est pas disponible dans cette branche.
+L'OpenAPI et les types générés sont conservés dans ce lot.
+
+Avant une exposition publique, proposer une limitation à deux niveaux :
+un plafond par IP au point d'entrée de chaque transport, puis un délai
+progressif côté serveur par identifiant normalisé, appliqué aussi aux
+identifiants inconnus. Le plafond protège le coût Argon2id, et le délai
+freine les tentatives distribuées sur le même compte. Éviter les
+verrouillages permanents et traiter les IP de proxy uniquement depuis
+les intermédiaires de confiance. Les seuils, le budget global de
+vérifications et un éventuel `429` à documenter restent à valider.
+[OWASP, limitation des tentatives](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling)
 
 ## Résultat observé
 
-Le lot est documentaire. Les comportements de session restent à vérifier
-dans les lots applicatifs. Les tests devront notamment couvrir l'égalité
-des deux erreurs d'identifiants, les deux transports, le refus CSRF malgré
-un en-tête mobile, la concurrence de rotation, le rejeu et l'usage d'un JWT
-après révocation.
+Les tests HTTP du login couvrent les deux transports, les attributs des
+cookies, les erreurs expurgées et le refus CSRF avec un en-tête mobile
+forgé. Le test PostgreSQL vérifie que les deux réponses déclenchent une
+émission réelle et que le JWT mobile désigne la session dont l'empreinte
+est persistée. La rotation et la révocation par les routes privées
+restent à vérifier avec U7 et U8.

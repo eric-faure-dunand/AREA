@@ -6,7 +6,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { HttpException, INestApplication, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
-import { count, eq, or } from "drizzle-orm";
+import { count, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import request from "supertest";
@@ -14,6 +14,8 @@ import type { App } from "supertest/types";
 import {
   accountConfirmationTokens,
   externalIdentities,
+  sessionRefreshTokens,
+  sessions,
   users,
 } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
@@ -22,6 +24,8 @@ import { LoginDto } from "../../src/auth/dto/login.dto";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
+import { SessionService } from "../../src/auth/session/session.service";
+import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessToken.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
@@ -47,6 +51,8 @@ describe("Comptes locaux sur PostgreSQL", () => {
   let auth: AuthService;
   let database: DatabaseService;
   let passwords: PasswordService;
+  let sessionService: SessionService;
+  let accessTokens: SessionAccessTokenService;
   const sendText = mock.fn<MailService["sendText"]>(() => Promise.resolve());
 
   before(async () => {
@@ -68,6 +74,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
         new ConfigService({
           DATABASE_URL: url.href,
           WEB_ORIGIN: "https://web.example.test",
+          SESSION_SIGNING_KEY: Buffer.alloc(32, 0x22).toString("base64url"),
         }),
       )
       .overrideProvider(MailService)
@@ -76,6 +83,8 @@ describe("Comptes locaux sur PostgreSQL", () => {
     auth = moduleRef.get(AuthService);
     database = moduleRef.get(DatabaseService);
     passwords = moduleRef.get(PasswordService);
+    sessionService = moduleRef.get(SessionService);
+    accessTokens = moduleRef.get(SessionAccessTokenService);
     await migrate(database.db, { migrationsFolder: "db/migrations" });
     app = moduleRef.createNestApplication();
     await app.init();
@@ -550,5 +559,144 @@ describe("Comptes locaux sur PostgreSQL", () => {
       "ACCOUNT_NOT_CONFIRMED",
       "Account not confirmed",
     );
+  });
+
+  async function createSessionUser(username: string): Promise<string> {
+    const [user] = await database.db
+      .insert(users)
+      .values({ email: `${username}@example.test`, username, confirmed: true })
+      .returning({ id: users.id });
+    return user.id;
+  }
+
+  it("crée des sessions distinctes et ne persiste que l'empreinte du refresh", async () => {
+    const userId = await createSessionUser("session-issue");
+    const issued = await Promise.all([
+      sessionService.issue(userId),
+      sessionService.issue(userId),
+    ]);
+    const identities = await Promise.all(
+      issued.map(({ accessToken }) => accessTokens.verify(accessToken)),
+    );
+    assert.notEqual(issued[0].refreshToken, issued[1].refreshToken);
+    assert.notEqual(identities[0]?.sessionId, identities[1]?.sessionId);
+
+    for (const [{ refreshToken, expiresIn }, identity] of [
+      [issued[0], identities[0]],
+      [issued[1], identities[1]],
+    ] as const) {
+      assert.ok(identity);
+      assert.equal(identity.userId, userId);
+      assert.equal(expiresIn, 900);
+      const refreshBytes = Buffer.from(refreshToken, "base64url");
+      assert.equal(refreshBytes.length, 32);
+      assert.equal(refreshBytes.toString("base64url"), refreshToken);
+      const [session] = await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, identity.sessionId));
+      assert.equal(session.userId, userId);
+      assert.equal(
+        session.expiresAt.getTime() - session.createdAt.getTime(),
+        30 * 24 * 60 * 60 * 1_000,
+      );
+      assert.equal(session.revokedAt, null);
+      const [stored] = await database.db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, session.id));
+      assert.deepEqual(stored, {
+        id: stored.id,
+        sessionId: session.id,
+        tokenHash: createHash("sha256").update(refreshToken).digest("hex"),
+        createdAt: session.createdAt,
+        consumedAt: null,
+      });
+    }
+  });
+
+  it("ne persiste aucune session si la clé de signature est invalide", async () => {
+    const userId = await createSessionUser("session-invalid-key");
+    const invalidAccessTokens = new SessionAccessTokenService(
+      new ConfigService({ SESSION_SIGNING_KEY: "clé-factice-invalide" }),
+    );
+    const service = new SessionService(database, invalidAccessTokens);
+
+    await expectLoginError(
+      service.issue(userId),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.userId, userId)),
+      [],
+    );
+  });
+
+  it("annule les deux insertions si la signature échoue et masque le détail", async (context) => {
+    const userId = await createSessionUser("session-sign-failure");
+    let sessionId: string | undefined;
+    context.mock.method(
+      accessTokens,
+      "sign",
+      async (identity: Parameters<SessionAccessTokenService["sign"]>[0]) => {
+        sessionId = identity.sessionId;
+        return Promise.reject(new Error("clé-factice-sensible"));
+      },
+    );
+
+    await expectLoginError(
+      sessionService.issue(userId),
+      500,
+      "INTERNAL_ERROR",
+      "Internal error",
+    );
+    assert.ok(sessionId);
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.userId, userId)),
+      [],
+    );
+    assert.deepEqual(
+      await database.db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, sessionId)),
+      [],
+    );
+  });
+
+  it("annule la création si PostgreSQL refuse l'empreinte", async () => {
+    const userId = await createSessionUser("session-write-failure");
+    // Ce contrôle temporaire ne touche qu'à la base privée de cette suite.
+    await database.db.execute(sql`
+      alter table session_refresh_tokens
+        add constraint ck_test_reject_refresh_insert check (false) not valid
+    `);
+    try {
+      await expectLoginError(
+        sessionService.issue(userId),
+        500,
+        "INTERNAL_ERROR",
+        "Internal error",
+      );
+      assert.deepEqual(
+        await database.db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.userId, userId)),
+        [],
+      );
+    } finally {
+      await database.db.execute(sql`
+        alter table session_refresh_tokens drop constraint ck_test_reject_refresh_insert
+      `);
+    }
   });
 });

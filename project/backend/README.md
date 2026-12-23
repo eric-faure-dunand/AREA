@@ -449,3 +449,44 @@ test/
 Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur), `dist/db/` (schéma) et `dist/test/` (tests). L'image contient le serveur et le schéma compilés.
 
 Les autres conventions de code sont celles de CODING_STANDARDS.md : fichiers en camelCase, commentaires en français.
+
+### Émission interne des sessions AREA (U6)
+
+Le service NestJS `SessionService.issue(userId)` ouvre une session pour un
+compte déjà authentifié, local ou OIDC. Il renvoie `accessToken`,
+`refreshToken` et `expiresIn` en secondes après validation de la transaction.
+L'émetteur crée une session valable au plus 30 jours et conserve uniquement
+l'empreinte SHA-256 du jeton de rafraîchissement aléatoire de 32 octets.
+Un échec de signature ou d'écriture annule la transaction.
+
+| Variable              | Valeur attendue                                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SIGNING_KEY` | 32 octets aléatoires encodés en base64url canonique sans padding (43 caractères). Clé dédiée à AREA, fournie à l'environnement du processus via la gestion des secrets. Aucune valeur par défaut. |
+
+Une clé absente ou invalide bloque l'émission avec `INTERNAL_ERROR`.
+Le démarrage du serveur et les routes existantes restent disponibles.
+Le raccordement de la variable à Compose relève du raccordement HTTP.
+Changer la clé invalide les JWT d'accès signés avec la clé précédente.
+Pour générer une clé dans un environnement de confiance et l'enregistrer
+dans le gestionnaire de secrets, utiliser le générateur de Node.js :
+
+```sh
+node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))'
+```
+
+`jose` fournit la signature et la validation JWT, avec types TypeScript
+inclus et sans dépendance transitive. Le build CommonJS est pris en charge
+à partir de Node 22.12 via `require(esm)`. `jsonwebtoken` est une alternative
+CommonJS qui requiert des types séparés. `@nestjs/jwt` fournit une intégration
+NestJS autour de `jsonwebtoken`. L'injection de configuration est déjà
+assurée par le module Auth. [jose](https://github.com/panva/jose)
+· [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken)
+· [NestJS JWT](https://github.com/nestjs/jwt)
+
+La politique fixe HS256, le type `area-access+jwt`, l'émetteur `area` et
+l'audience `area-api`. Les seuls autres claims sont l'identifiant du compte
+(`sub`), celui de la session (`sid`), l'émission (`iat`) et l'expiration
+(`exp`). La durée est bornée à 15 minutes et à l'échéance absolue de la
+session. `SessionAccessTokenService` fournit à U7 la signature et à U8 la
+validation du JWT. U8 devra également vérifier le statut en base avant
+d'autoriser un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)

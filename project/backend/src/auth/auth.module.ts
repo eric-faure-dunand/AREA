@@ -10,6 +10,8 @@ import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { PasswordModule } from "./password/password.module";
+import { SessionService } from "./session/session.service";
+import { SessionAccessTokenService } from "./session/sessionAccessToken.service";
 
 /** Fournit la logique métier des comptes et de l'authentification. */
 @Module({
@@ -20,8 +22,15 @@ import { PasswordModule } from "./password/password.module";
     AccountConfirmationService,
     AccountConfirmationEmailService,
     AccountConfirmationResendService,
+    SessionService,
+    SessionAccessTokenService,
   ],
-  exports: [AuthService, AccountConfirmationService],
+  exports: [
+    AuthService,
+    AccountConfirmationService,
+    SessionService,
+    SessionAccessTokenService,
+  ],
 })
 export class AuthModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

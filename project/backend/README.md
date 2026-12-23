@@ -507,3 +507,58 @@ Les transports mixtes sont refusés avec `400 VALIDATION_ERROR`. Les
 succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
 contrat et la proposition de limitation des tentatives sont décrits
 dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).
+
+#### Vérification Docker du login (U6, lot 4B)
+
+Depuis la racine du dépôt, avec Node.js, les dépendances web et Chromium
+installés, Docker Compose v2, OpenSSL et curl :
+
+```sh
+cd project/web
+npm ci
+npx playwright install chromium
+cd ../..
+sh test/testLoginStack.sh
+```
+
+Le script démarre un projet Compose temporaire avec PostgreSQL 16, les
+migrations et les images finales du serveur et du web. Le serveur
+utilise le rôle `area_server`. Le proxy HTTPS de test écoute sur
+`127.0.0.1:18443` par défaut (modifiable via `LOGIN_STACK_TLS_PORT`).
+Le certificat autosigné est réservé au navigateur de test et les
+ports des conteneurs sont attribués sur la boucle locale. Le script
+utilise des données fictives et supprime ses ressources à la fin.
+
+Résultats observés le 23/12/2026 sur la branche U6 :
+
+- Chromium a soumis le formulaire du client web via nginx au backend
+  réel. En HTTPS, l'origine correspondait à `WEB_ORIGIN`, la réponse
+  était `{ user }` avec `Cache-Control: no-store`, et les deux cookies
+  étaient `HttpOnly`, `Secure`, `SameSite=Lax`, sans `Domain`, avec
+  leurs chemins respectifs. Le client affichait le compte connecté.
+- Une requête HTTP native simulée avec `X-Area-Client: mobile` a reçu
+  `{ user, tokens }` sans cookie. Le script ne construit pas l'APK et
+  ne vérifie pas le stockage sécurisé sur Android.
+- Les refus d'identifiants, de compte non confirmé, d'origine et de
+  transport mixte, ainsi que le JSON malformé, ont renvoyé les erreurs
+  attendues. PostgreSQL comptait zéro session et zéro empreinte après
+  ces refus. Les deux connexions réussies ont créé deux sessions et
+  deux empreintes correspondantes. Les marqueurs de mot de passe,
+  d'identité externe et de jetons étaient absents des journaux des
+  conteneurs contrôlés.
+- Après connexion, `GET /api/me` répondait encore `404`. Le client web
+  utilise cette route au chargement pour restaurer son état de session.
+  Le test valide le login et l'émission des cookies. La restauration
+  après rechargement, la rotation et la déconnexion restent à intégrer.
+
+Le refus d'origine `403 CSRF_ORIGIN_DENIED` est observable sur la stack
+mais manque dans l'énumération du `403` de `POST /api/auth/login`.
+Le commentaire d'en-tête d'`openapi.yaml` désigne `npm run openapi`, absent
+du backend et de la branche distante `openapi` consultée. Avec l'équipe,
+retrouver ou rétablir d'abord le générateur et sa source serveur, puis
+déclarer les deux codes `403` et les réponses web et mobile avant de
+régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
+puis `npm run api:check` depuis `project/mobile`. Le web génère encore
+ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
+serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
+de ces fichiers générés.

@@ -1,11 +1,13 @@
 // Vérifie le contrat déclaré par le schéma TypeScript sans connexion à la base.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { getTableConfig } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import {
   accountConfirmationTokens,
   externalIdentities,
   serviceConnections,
+  sessionRefreshTokens,
+  sessions,
   users,
 } from "../../db/schema";
 
@@ -162,5 +164,51 @@ describe("Schéma Drizzle des connexions aux services", () => {
       assert.equal(column.getSQLType(), "text");
       assert.equal(column.notNull, false);
     }
+  });
+});
+
+describe("Schéma Drizzle des sessions", () => {
+  it("déclare la clé de session, l'expiration absolue et les cascades", () => {
+    const sessionConfig = getTableConfig(sessions);
+    const refreshConfig = getTableConfig(sessionRefreshTokens);
+    assert.deepEqual(
+      sessionConfig.primaryKeys[0].columns.map((column) => column.name),
+      ["id"],
+    );
+    assert.equal(sessions.id.getSQLType(), "uuid");
+    assert.equal(sessions.id.hasDefault, true);
+    assert.equal(sessions.createdAt.getSQLType(), "timestamp with time zone");
+    assert.equal(sessions.expiresAt.notNull, true);
+    assert.equal(sessions.expiresAt.hasDefault, false);
+    assert.equal(sessions.revokedAt.notNull, false);
+    assert.equal(sessionConfig.foreignKeys[0].reference().foreignTable, users);
+    assert.equal(
+      refreshConfig.foreignKeys[0].reference().foreignTable,
+      sessions,
+    );
+    assert.equal(sessionConfig.foreignKeys[0].onDelete, "cascade");
+    assert.equal(refreshConfig.foreignKeys[0].onDelete, "cascade");
+  });
+
+  it("stocke uniquement l'empreinte et limite les entrées non consommées par session", () => {
+    const { columns, indexes, uniqueConstraints } =
+      getTableConfig(sessionRefreshTokens);
+    assert.deepEqual(
+      columns.map((column) => column.name),
+      ["id", "session_id", "token_hash", "created_at", "consumed_at"],
+    );
+    assert.deepEqual(
+      uniqueConstraints[0].columns.map((column) => column.name),
+      ["token_hash"],
+    );
+    const currentTokenIndex = indexes.find(
+      ({ config }) => config.name === "uq_session_refresh_tokens_unconsumed",
+    );
+    assert.ok(currentTokenIndex?.config.where);
+    assert.equal(currentTokenIndex.config.unique, true);
+    assert.equal(
+      new PgDialect().sqlToQuery(currentTokenIndex.config.where).sql,
+      '"session_refresh_tokens"."consumed_at" is null',
+    );
   });
 });

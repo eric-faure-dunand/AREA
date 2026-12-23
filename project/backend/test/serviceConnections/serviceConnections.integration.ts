@@ -1,4 +1,3 @@
-// Vérifie le remplacement réel des connexions sur un PostgreSQL temporaire.
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
@@ -134,7 +133,7 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     assert.ok(stored.updatedAt > previousTimestamp);
   });
 
-  it("laisse les contraintes refuser un compte orphelin et un remplacement sans credential", async () => {
+  it("PostgreSQL refuse un compte inexistant ou un remplacement sans credential", async () => {
     const userId = await createUser("contraintes");
     await service.replace(connection(userId));
     const initial = await findConnection(userId);

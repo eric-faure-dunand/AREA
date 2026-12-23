@@ -34,7 +34,7 @@ describe("PasswordService", () => {
   });
 
   it("préserve les espaces, la casse et les caractères Unicode", async () => {
-    const password = "  Été Clé 🔐  ";
+    const password = "  Été Clé \u{1F510}  ";
     const passwordHash = await service.hash(password);
 
     assert.equal(await service.verify(password, passwordHash), true);

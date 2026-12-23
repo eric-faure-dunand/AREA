@@ -105,7 +105,7 @@ describe("Migration des comptes PostgreSQL", () => {
     assert.deepEqual(await db.select().from(sessionRefreshTokens), []);
   });
 
-  it("met à niveau une base peuplée de U3 à C4 puis ajoute les sessions", async () => {
+  it("ajoute les sessions à une base peuplée jusqu'à C4 sans perdre de données", async () => {
     await pool.query("CREATE DATABASE locale_upgrade");
     const upgradeUrl = new URL(databaseUrl);
     upgradeUrl.pathname = "/locale_upgrade";
@@ -115,7 +115,7 @@ describe("Migration des comptes PostgreSQL", () => {
     );
 
     try {
-      // Rejoue la migration historique et son entrée de journal sans les modifier.
+      // Rejoue par étapes les migrations historiques et leurs entrées de journal.
       const journalPath = join(MIGRATIONS_FOLDER, "meta", "_journal.json");
       const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
         entries: { tag: string }[];

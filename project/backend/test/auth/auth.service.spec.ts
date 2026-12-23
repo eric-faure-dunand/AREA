@@ -22,7 +22,7 @@ import { DatabaseService } from "../../src/database/database.service";
 const INPUT = Object.assign(new RegisterDto(), {
   email: "alice@example.test",
   username: "AliceDev",
-  password: "  Mot de Passe É🔐  ",
+  password: "  Mot de Passe É\u{1F510}  ",
   locale: "fr",
 });
 const HASH = "hash-factice";
@@ -92,7 +92,7 @@ describe("AuthService.register", () => {
     }
   });
 
-  it("injecte les services, persiste le compte non confirmé et projette id et email", async () => {
+  it("crée un compte non confirmé et retourne son identifiant et son email", async () => {
     const result = await service.register(
       Object.assign(new RegisterDto(), INPUT, {
         confirmed: true,

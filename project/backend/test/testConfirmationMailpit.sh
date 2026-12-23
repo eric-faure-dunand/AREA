@@ -175,7 +175,7 @@ async function verifyResend(app) {
     assert.equal(response.status, 202);
     assert.equal(await response.text(), "");
   }
-  // Ce message clôt la série FIFO : seules les demandes éligibles ont pu envoyer.
+  // À la réception de ce message, la file FIFO a traité les demandes précédentes.
   const noToken = await waitForMessage("no-token@example.test");
   assert.equal(noToken.total, first.total + 1);
   assert.equal((await post(base, "confirm", { token: await readToken(noToken.id) })).status, 204);

@@ -66,7 +66,7 @@ test("the confirmation link confirms the account", async ({ page }) => {
 });
 
 for (const timing of ["before", "after"] as const) {
-  test(`opening another confirmation link in the same tab (${timing})`, async ({
+  test(`opens another confirmation link in the same tab (${timing === "before" ? "first response already received" : "first response arrives last"})`, async ({
     page,
   }) => {
     const requests: Route[] = [];

@@ -51,7 +51,7 @@ describe("SessionAccessTokenService", () => {
     await assert.rejects(service.sign(IDENTITY, new Date(0)), HttpException);
   });
 
-  it("refuse une signature, un algorithme, un type ou des claims hors politique", async () => {
+  it("refuse les JWT dont la signature, l'algorithme, le type ou les claims sont invalides", async () => {
     const now = Math.floor(Date.now() / 1_000);
     const claims = {
       iss: "area",
@@ -106,7 +106,7 @@ describe("SessionAccessTokenService", () => {
     }
   });
 
-  it("échoue avec une erreur interne expurgée si la clé de vérification est absente ou invalide", async () => {
+  it("renvoie 500 si la clé de vérification est absente ou invalide, sans exposer de détail", async () => {
     const { accessToken } = await service.sign(IDENTITY, EXPIRES_AT);
     for (const invalidKey of [undefined, "clé-factice-invalide"]) {
       await assert.rejects(

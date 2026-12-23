@@ -139,7 +139,7 @@ describe("Schéma Drizzle des connexions aux services", () => {
     assert.equal(foreignKey.onDelete, "cascade");
   });
 
-  it("distingue les statuts persistés et réserve les colonnes de credentials au texte opaque", () => {
+  it("déclare les statuts et les colonnes de credentials chiffrés", () => {
     const { checks } = getTableConfig(serviceConnections);
     assert.deepEqual(
       checks.map(({ name }) => name),

@@ -64,7 +64,7 @@ describe("POST /api/auth/register", () => {
       { ...INPUT, email: "email-invalide" },
       { ...INPUT, username: "ab" },
       { ...INPUT, username: "a".repeat(33) },
-      { ...INPUT, password: "court 🔐" },
+      { ...INPUT, password: "court" },
       { ...INPUT, locale: "es" },
       { ...INPUT, email: 123 },
       { ...INPUT, username: true },

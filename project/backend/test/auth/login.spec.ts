@@ -18,7 +18,7 @@ import { DatabaseService } from "../../src/database/database.service";
 
 const PATH = "/api/auth/login";
 const WEB_ORIGIN = "https://web.example.test";
-const INPUT = { identifier: "Alice", password: "  Mot de passe É🔐  " };
+const INPUT = { identifier: "Alice", password: "  Mot de passe É\u{1F510}  " };
 const USER = {
   id: "c0a8012e-7f6e-4ebe-88a5-184aea10a9ce",
   email: "alice@example.test",
@@ -111,7 +111,7 @@ describe("POST /api/auth/login", () => {
     return request(app.getHttpServer()).post(PATH);
   }
 
-  it("pose deux cookies sécurisés et ne rend que l'utilisateur public au web", async () => {
+  it("pose les cookies web et retourne uniquement le profil public", async () => {
     await login()
       .set("Origin", WEB_ORIGIN)
       .set("Cookie", "area_session=ancienne-session-factice")
@@ -232,7 +232,7 @@ describe("POST /api/auth/login", () => {
     assert.equal(verify.mock.callCount(), 0);
   });
 
-  it("refuse le corps invalide et expurge les erreurs du parseur JSON", async () => {
+  it("rejette les corps invalides sans renvoyer les valeurs reçues", async () => {
     await login()
       .set("Origin", WEB_ORIGIN)
       .send({ ...INPUT, password: 123 })

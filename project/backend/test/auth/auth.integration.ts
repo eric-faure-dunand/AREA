@@ -1,4 +1,4 @@
-// Vérifie le service d'inscription avec les vrais providers et PostgreSQL.
+// Vérifie l'inscription, la connexion et les sessions sur PostgreSQL.
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -29,7 +29,7 @@ import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessT
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
-const PASSWORD = "  Mot de Passe É🔐  ";
+const PASSWORD = "  Mot de Passe É\u{1F510}  ";
 const REGISTER_PATH = "/api/auth/register";
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -314,7 +314,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     );
   });
 
-  it("crée réellement les comptes fr et en via la route publique", async () => {
+  it("crée les comptes fr et en via la route d'inscription", async () => {
     for (const locale of ["fr", "en"] as const) {
       const username = `Http-${locale}`;
       const email = `http-${locale}@example.test`;
@@ -561,7 +561,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     );
   });
 
-  it("ouvre une vraie session HTTP et n'expose que les champs publics du compte", async () => {
+  it("ouvre une session HTTP et retourne le profil public", async () => {
     const [account] = await database.db
       .insert(users)
       .values({
@@ -630,7 +630,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     return user.id;
   }
 
-  it("crée des sessions distinctes et ne persiste que l'empreinte du refresh", async () => {
+  it("crée des sessions distinctes et ne stocke que les empreintes des jetons de rafraîchissement", async () => {
     const userId = await createSessionUser("session-issue");
     const issued = await Promise.all([
       sessionService.issue(userId),

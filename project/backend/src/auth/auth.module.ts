@@ -10,10 +10,10 @@ import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { CurrentUserService } from "./currentUser.service";
-import { LocalLoginService } from "./localLogin.service";
 import { PasswordModule } from "./password/password.module";
 import { SessionService } from "./session/session.service";
 import { SessionAccessTokenService } from "./session/sessionAccessToken.service";
+import { SessionHttpService } from "./sessionHttp.service";
 
 /** Fournit la logique métier des comptes et de l'authentification. */
 @Module({
@@ -21,7 +21,7 @@ import { SessionAccessTokenService } from "./session/sessionAccessToken.service"
   controllers: [AuthController],
   providers: [
     AuthService,
-    LocalLoginService,
+    SessionHttpService,
     CurrentUserService,
     AccountConfirmationService,
     AccountConfirmationEmailService,
@@ -49,7 +49,7 @@ export class AuthModule implements OnModuleInit {
 
     // Nest installe le parseur avant ce hook et son gestionnaire d'erreurs après.
     adapter.use(
-      /^\/api\/auth\/(?:register|login|confirm(?:\/resend)?)\/?$/i,
+      /^\/api\/auth\/(?:register|login|token|confirm(?:\/resend)?)\/?$/i,
       (
         error: unknown,
         request: { method: string; is(type: string): unknown },
@@ -65,6 +65,7 @@ export class AuthModule implements OnModuleInit {
           "status" in error &&
           error.status === 400
         ) {
+          adapter.setHeader(response, "Cache-Control", "no-store");
           adapter.reply(response, INVALID_REQUEST, 400);
           return;
         }

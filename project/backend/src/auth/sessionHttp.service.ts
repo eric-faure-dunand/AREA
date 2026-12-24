@@ -5,18 +5,26 @@ import { INVALID_REQUEST } from "../common/validation/apiValidation.pipe";
 import { AuthService } from "./auth.service";
 import { CurrentUserService } from "./currentUser.service";
 import { LoginDto } from "./dto/login.dto";
+import { RefreshSessionDto } from "./dto/refreshSession.dto";
 import { CurrentUserDto, SessionTokensDto } from "./dto/session.dto";
 import { SessionService } from "./session/session.service";
-import { getSessionTransport } from "./session/sessionHttp";
+import { getRefreshToken, getSessionTransport } from "./session/sessionHttp";
 
 @Injectable()
-export class LocalLoginService {
+export class SessionHttpService {
   constructor(
     private readonly config: ConfigService,
     private readonly auth: AuthService,
     private readonly currentUser: CurrentUserService,
     private readonly sessions: SessionService,
   ) {}
+
+  async refresh(input: RefreshSessionDto, headers: IncomingHttpHeaders) {
+    const transport = getSessionTransport(headers, this.config);
+    const token = getRefreshToken(input, headers, transport);
+    const session = await this.sessions.refresh(token);
+    return { ...session, ...transport };
+  }
 
   /** Contrôle le transport avant de vérifier le compte et d'émettre la session. */
   async login(

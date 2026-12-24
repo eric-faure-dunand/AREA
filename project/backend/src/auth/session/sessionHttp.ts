@@ -3,14 +3,17 @@ import {
   BadRequestException,
   ForbiddenException,
   InternalServerErrorException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { INVALID_REQUEST } from "../../common/validation/apiValidation.pipe";
+import { RefreshSessionDto } from "../dto/refreshSession.dto";
 import {
   CurrentUserDto,
   SessionDto,
   SessionTokensDto,
 } from "../dto/session.dto";
+import { SESSION_EXPIRED } from "./session.service";
 
 export const ACCESS_COOKIE = "area_session";
 export const REFRESH_COOKIE = "area_refresh";
@@ -59,6 +62,47 @@ export function getSessionTransport(
   }
 
   return { isMobile, isSecure };
+}
+
+export function getRefreshToken(
+  input: RefreshSessionDto,
+  headers: IncomingHttpHeaders,
+  transport: SessionTransport,
+): string {
+  if (headers.authorization !== undefined) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  if (transport.isMobile) {
+    if (headers.cookie !== undefined || input.refreshToken === undefined) {
+      throw new BadRequestException(INVALID_REQUEST);
+    }
+    return input.refreshToken;
+  }
+
+  // Le pipe transforme aussi un corps absent en DTO vide.
+  if (
+    input.refreshToken !== undefined ||
+    Number(headers["content-length"]) > 0 ||
+    headers["transfer-encoding"] !== undefined
+  ) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  return readRefreshCookie(headers.cookie);
+}
+
+function readRefreshCookie(header: string | undefined): string {
+  const cookies = header?.split(";") ?? [];
+  const refresh = cookies.filter((cookie) =>
+    cookie.trim().startsWith(`${REFRESH_COOKIE}=`),
+  );
+  if (refresh.length > 1) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  const token = refresh[0]?.trim().slice(REFRESH_COOKIE.length + 1);
+  if (!token) {
+    throw new UnauthorizedException(SESSION_EXPIRED);
+  }
+  return token;
 }
 
 function assertOrigin(
@@ -118,7 +162,7 @@ export function presentSession(
   response.cookie(ACCESS_COOKIE, tokens.accessToken, {
     ...options,
     path: "/api",
-    maxAge: tokens.expiresIn * 1_000,
+    maxAge: Math.min(tokens.expiresIn * 1_000, refreshMaxAgeMs),
   });
   response.cookie(REFRESH_COOKIE, tokens.refreshToken, {
     ...options,

@@ -14,13 +14,14 @@ import { AccountConfirmationResendService } from "./accountConfirmationResend.se
 import { AuthService } from "./auth.service";
 import { ConfirmAccountDto } from "./dto/confirmAccount.dto";
 import { LoginDto } from "./dto/login.dto";
+import { RefreshSessionDto } from "./dto/refreshSession.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { RegisteredUserDto } from "./dto/registeredUser.dto";
 import { ResendConfirmationDto } from "./dto/resendConfirmation.dto";
 import { SessionDto } from "./dto/session.dto";
-import { LocalLoginService } from "./localLogin.service";
 import { SESSION_TTL_MS } from "./session/session.service";
 import { CookieResponse, presentSession } from "./session/sessionHttp";
+import { SessionHttpService } from "./sessionHttp.service";
 
 @Controller("api/auth")
 export class AuthController {
@@ -28,7 +29,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly accountConfirmationService: AccountConfirmationService,
     private readonly accountConfirmationResendService: AccountConfirmationResendService,
-    private readonly localLogin: LocalLoginService,
+    private readonly sessions: SessionHttpService,
   ) {}
 
   @Post("register")
@@ -44,8 +45,21 @@ export class AuthController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) response: CookieResponse,
   ): Promise<SessionDto> {
-    const session = await this.localLogin.login(input, headers);
+    const session = await this.sessions.login(input, headers);
     return presentSession(response, session, SESSION_TTL_MS);
+  }
+
+  @Post("token")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  async refresh(
+    @Body() input: RefreshSessionDto,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<SessionDto> {
+    const session = await this.sessions.refresh(input, headers);
+    const remainingMs = Math.max(0, session.expiresAt.getTime() - Date.now());
+    return presentSession(response, session, remainingMs);
   }
 
   @Post("confirm")

@@ -549,7 +549,7 @@ Résultats observés le 23/12/2026 sur la branche U6 :
 - Après connexion, `GET /api/me` répondait encore `404`. Le client web
   utilise cette route au chargement pour restaurer son état de session.
   Le test valide le login et l'émission des cookies. La restauration
-  après rechargement, la rotation et la déconnexion restent à intégrer.
+  après rechargement et la déconnexion restent à intégrer.
 
 Le refus d'origine `403 CSRF_ORIGIN_DENIED` est observable sur la stack
 mais manque dans l'énumération du `403` de `POST /api/auth/login`.
@@ -562,3 +562,32 @@ puis `npm run api:check` depuis `project/mobile`. Le web génère encore
 ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
 serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
 de ces fichiers générés.
+
+### Rafraîchissement de session (U7)
+
+`POST /api/auth/token` applique le contrôle d'origine du login et renvoie
+`Cache-Control: no-store`. Les deux transports utilisent la même rotation
+atomique et conservent l'échéance absolue de la session.
+
+- Web : envoyer un POST sans corps avec `area_refresh`. Le serveur répond
+  `200 { user }` et renouvelle les cookies `area_session` et `area_refresh`
+  avec les attributs du login. Leur durée est limitée au temps restant.
+  Un JWT d'accès expiré ne bloque pas la rotation.
+- Mobile : envoyer `X-Area-Client: mobile` et le corps JSON
+  `{ refreshToken }`, sans cookie ni en-tête `Authorization`. Le serveur
+  répond `200 { user, tokens }` sans poser de cookie.
+
+Un corps invalide ou un mélange de transports donne `400 VALIDATION_ERROR`.
+Une origine refusée donne `403 CSRF_ORIGIN_DENIED`. Un cookie de
+rafraîchissement absent ou un jeton inconnu, expiré, révoqué ou rejoué donne
+`401 SESSION_EXPIRED`. Une erreur technique donne `500 INTERNAL_ERROR`.
+Le rejeu révoque la session, y compris le successeur déjà émis. Les clients
+doivent donc mutualiser les demandes concurrentes de rafraîchissement.
+
+Le fichier généré `openapi.yaml` impose encore un corps pour les deux
+transports, rend `refreshToken` facultatif et omet le refus d'origine.
+Lors de la régénération, rendre le corps facultatif pour le web, exiger
+`refreshToken` pour le mobile, préciser les deux réponses `200` et les
+cookies, puis ajouter le `403`. Le contrat factice web indique encore
+`204` et le client accepte tout succès HTTP.
+[ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)

@@ -18,7 +18,10 @@ import { createRefreshToken, hashRefreshToken } from "./sessionRefreshToken";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 const UNAUTHENTICATED = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
-const SESSION_EXPIRED = { code: "SESSION_EXPIRED", message: "Session expired" };
+export const SESSION_EXPIRED = {
+  code: "SESSION_EXPIRED",
+  message: "Session expired",
+};
 
 type SessionTransaction = Pick<
   DatabaseService["db"],

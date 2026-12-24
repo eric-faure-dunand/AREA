@@ -9,7 +9,7 @@ import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { count, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { SignJWT } from "jose";
+import { jwtVerify, SignJWT } from "jose";
 import { Pool } from "pg";
 import request from "supertest";
 import type { App } from "supertest/types";
@@ -804,6 +804,137 @@ describe("Comptes locaux sur PostgreSQL", () => {
         "Session expired",
       );
     }
+
+    describe("POST /api/auth/token", () => {
+      function mobile(refreshToken: string) {
+        return request(app.getHttpServer())
+          .post("/api/auth/token")
+          .set("X-Area-Client", "mobile")
+          .send({ refreshToken })
+          .expect("Cache-Control", "no-store");
+      }
+
+      function web(refreshToken: string) {
+        return request(app.getHttpServer())
+          .post("/api/auth/token")
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", `area_session=expire; area_refresh=${refreshToken}`)
+          .expect("Cache-Control", "no-store");
+      }
+
+      const expired = { code: "SESSION_EXPIRED", message: "Session expired" };
+
+      it("borne les deux cookies et le JWT web par l'échéance initiale", async () => {
+        const { sessionId, userId, refreshToken } =
+          await openSession("http-web");
+        const expiresAt = new Date(Date.now() + 120_000);
+        await database.db
+          .update(sessions)
+          .set({ expiresAt })
+          .where(eq(sessions.id, sessionId));
+        const response = await web(refreshToken)
+          .expect(200)
+          .expect({
+            user: {
+              id: userId,
+              username: "http-web",
+              email: "http-web@example.test",
+              identities: [],
+            },
+          });
+        const cookies = response.get("Set-Cookie");
+        assert.ok(cookies);
+        assert.equal(cookies.length, 2);
+        for (const cookie of cookies) {
+          const maxAge = Number(/Max-Age=(\d+)/.exec(cookie)?.[1]);
+          assert.ok(maxAge > 0 && maxAge <= 120);
+        }
+        const access = /^area_session=([^;]+)/.exec(cookies[0])?.[1];
+        const successor = /^area_refresh=([^;]+)/.exec(cookies[1])?.[1];
+        assert.ok(access && successor);
+        assert.notEqual(successor, refreshToken);
+        const { payload } = await jwtVerify(access, SIGNING_KEY);
+        assert.equal(payload.sid, sessionId);
+        assert.equal(payload.exp, Math.floor(expiresAt.getTime() / 1_000));
+        const { session, tokens } = await readSession(sessionId);
+        assert.deepEqual(session.expiresAt, expiresAt);
+        assert.equal(tokens.length, 2);
+        assert.equal(
+          tokens[1].tokenHash,
+          createHash("sha256").update(successor).digest("hex"),
+        );
+        await web(successor).expect(200);
+      });
+
+      it("révoque la session sur rejeu mobile et refuse ensuite le successeur", async () => {
+        const { userId, sessionId, refreshToken } =
+          await openSession("http-mobile");
+        const response = await mobile(refreshToken).expect(200);
+        assert.equal(response.get("Set-Cookie"), undefined);
+        const body = response.body as Awaited<
+          ReturnType<SessionService["refresh"]>
+        >;
+        assert.deepEqual(body, {
+          user: {
+            id: userId,
+            username: "http-mobile",
+            email: "http-mobile@example.test",
+            identities: [],
+          },
+          tokens: {
+            accessToken: body.tokens.accessToken,
+            refreshToken: body.tokens.refreshToken,
+            expiresIn: 900,
+          },
+        });
+        assert.deepEqual(await accessTokens.verify(body.tokens.accessToken), {
+          userId,
+          sessionId,
+        });
+        assert.notEqual(body.tokens.refreshToken, refreshToken);
+        await mobile(refreshToken).expect(401).expect(expired);
+        assert.ok((await readSession(sessionId)).session.revokedAt);
+        await mobile(body.tokens.refreshToken).expect(401).expect(expired);
+      });
+
+      it("refuse les jetons inconnus, expirés ou révoqués sans renouveler les cookies", async () => {
+        const { sessionId, refreshToken } = await openSession("http-expired");
+        const other = await openSession("http-revoked");
+        await sessionService.revoke({ accessToken: other.accessToken });
+        await database.db
+          .update(sessions)
+          .set({
+            createdAt: sql`clock_timestamp() - interval '30 days'`,
+            expiresAt: sql`clock_timestamp()`,
+          })
+          .where(eq(sessions.id, sessionId));
+        for (const token of ["inconnu", refreshToken, other.refreshToken]) {
+          const response = await web(token).expect(401).expect(expired);
+          assert.equal(response.get("Set-Cookie"), undefined);
+        }
+        assert.equal((await readSession(sessionId)).tokens.length, 1);
+        assert.equal((await readSession(other.sessionId)).tokens.length, 1);
+      });
+
+      it("sérialise deux rotations concurrentes et invalide le seul successeur", async () => {
+        const { sessionId, refreshToken } = await openSession("http-race");
+        const responses = await Promise.all([
+          mobile(refreshToken),
+          mobile(refreshToken),
+        ]);
+        const success = responses.find(({ status }) => status === 200);
+        const failure = responses.find(({ status }) => status === 401);
+        assert.ok(success && failure);
+        assert.deepEqual(failure.body, expired);
+        const { session, tokens } = await readSession(sessionId);
+        assert.ok(session.revokedAt);
+        assert.equal(tokens.length, 2);
+        const { tokens: successor } = success.body as {
+          tokens: { refreshToken: string };
+        };
+        await mobile(successor.refreshToken).expect(401).expect(expired);
+      });
+    });
 
     it("conserve la session et son échéance et retourne le profil public et les nouveaux jetons", async () => {
       const { userId, sessionId, refreshToken } =

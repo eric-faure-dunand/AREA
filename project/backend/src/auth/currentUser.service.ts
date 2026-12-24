@@ -11,9 +11,12 @@ export class CurrentUserService {
   constructor(private readonly database: DatabaseService) {}
 
   /** Limite le profil aux données publiques et aux noms des fournisseurs liés. */
-  async load(id: string): Promise<CurrentUserDto> {
+  async load(
+    id: string,
+    database: Pick<DatabaseService["db"], "select"> = this.database.db,
+  ): Promise<CurrentUserDto> {
     try {
-      const rows = await this.database.db
+      const rows = await database
         .select({
           id: users.id,
           email: users.email,

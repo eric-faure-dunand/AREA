@@ -20,6 +20,7 @@ import {
 } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { AuthService } from "../../src/auth/auth.service";
+import { CurrentUserService } from "../../src/auth/currentUser.service";
 import { LoginDto } from "../../src/auth/dto/login.dto";
 import { RegisterDto } from "../../src/auth/dto/register.dto";
 import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
@@ -681,7 +682,11 @@ describe("Comptes locaux sur PostgreSQL", () => {
     const invalidAccessTokens = new SessionAccessTokenService(
       new ConfigService({ SESSION_SIGNING_KEY: "clé-factice-invalide" }),
     );
-    const service = new SessionService(database, invalidAccessTokens);
+    const service = new SessionService(
+      database,
+      invalidAccessTokens,
+      moduleRef.get(CurrentUserService),
+    );
 
     await expectLoginError(
       service.issue(userId),
@@ -759,5 +764,195 @@ describe("Comptes locaux sur PostgreSQL", () => {
         alter table session_refresh_tokens drop constraint ck_test_reject_refresh_insert
       `);
     }
+  });
+
+  describe("Rotation des jetons de rafraîchissement", () => {
+    async function openSession(username: string) {
+      const userId = await createSessionUser(username);
+      const tokens = await sessionService.issue(userId);
+      const identity = await accessTokens.verify(tokens.accessToken);
+      assert.ok(identity);
+      return {
+        userId,
+        sessionId: identity.sessionId,
+        refreshToken: tokens.refreshToken,
+      };
+    }
+
+    async function readSession(sessionId: string) {
+      const [session] = await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const tokens = await database.db
+        .select()
+        .from(sessionRefreshTokens)
+        .where(eq(sessionRefreshTokens.sessionId, sessionId))
+        .orderBy(sessionRefreshTokens.createdAt);
+      return { session, tokens };
+    }
+
+    function expectExpired(refreshToken: string) {
+      return expectLoginError(
+        sessionService.refresh(refreshToken),
+        401,
+        "SESSION_EXPIRED",
+        "Session expired",
+      );
+    }
+
+    it("conserve la session et son échéance et retourne le profil public et les nouveaux jetons", async () => {
+      const { userId, sessionId, refreshToken } =
+        await openSession("rotation-success");
+      const before = await readSession(sessionId);
+      const result = await sessionService.refresh(refreshToken);
+      assert.deepEqual(result.user, {
+        id: userId,
+        username: "rotation-success",
+        email: "rotation-success@example.test",
+        identities: [],
+      });
+      assert.deepEqual(result.expiresAt, before.session.expiresAt);
+      assert.deepEqual(await accessTokens.verify(result.tokens.accessToken), {
+        userId,
+        sessionId,
+      });
+      assert.notEqual(result.tokens.refreshToken, refreshToken);
+      const after = await readSession(sessionId);
+      assert.deepEqual(after.session, before.session);
+      assert.equal(after.tokens.length, 2);
+      const [consumed, successor] = after.tokens;
+      assert.ok(consumed.consumedAt);
+      assert.deepEqual(consumed, {
+        ...before.tokens[0],
+        consumedAt: consumed.consumedAt,
+      });
+      assert.equal(successor.consumedAt, null);
+      assert.equal(
+        successor.tokenHash,
+        createHash("sha256").update(result.tokens.refreshToken).digest("hex"),
+      );
+      assert.deepEqual(successor.createdAt, consumed.consumedAt);
+      const next = await sessionService.refresh(result.tokens.refreshToken);
+      assert.deepEqual(next.expiresAt, before.session.expiresAt);
+    });
+
+    it("refuse un jeton inconnu, une session expirée ou révoquée sans modifier les empreintes", async () => {
+      const { sessionId, refreshToken } = await openSession(
+        "rotation-expiration",
+      );
+      const original = await readSession(sessionId);
+      await expectExpired("jeton-inconnu-factice");
+      assert.deepEqual(await readSession(sessionId), original);
+
+      await database.db
+        .update(sessions)
+        .set({
+          createdAt: sql`clock_timestamp() - interval '30 days'`,
+          expiresAt: sql`clock_timestamp()`,
+        })
+        .where(eq(sessions.id, sessionId));
+      const expired = await readSession(sessionId);
+      await expectExpired(refreshToken);
+      assert.deepEqual(await readSession(sessionId), expired);
+      await database.db
+        .update(sessions)
+        .set({
+          expiresAt: original.session.expiresAt,
+          revokedAt: new Date(),
+        })
+        .where(eq(sessions.id, sessionId));
+      const revoked = await readSession(sessionId);
+      await expectExpired(refreshToken);
+      assert.deepEqual(await readSession(sessionId), revoked);
+    });
+
+    it("révoque la session sur rejeu et préserve une autre session du même compte", async () => {
+      const { userId, sessionId, refreshToken } =
+        await openSession("rotation-replay");
+      const other = await sessionService.issue(userId);
+      const { tokens } = await sessionService.refresh(refreshToken);
+      await expectExpired(refreshToken);
+      const revoked = await readSession(sessionId);
+      assert.ok(revoked.session.revokedAt);
+      await expectExpired(tokens.refreshToken);
+      assert.deepEqual(await readSession(sessionId), revoked);
+      assert.equal(
+        (await sessionService.refresh(other.refreshToken)).user.id,
+        userId,
+      );
+    });
+
+    it("n'accepte qu'une rotation concurrente et révoque le successeur après rejeu", async () => {
+      const { sessionId, refreshToken } = await openSession(
+        "rotation-concurrent",
+      );
+      const results = await Promise.allSettled([
+        sessionService.refresh(refreshToken),
+        sessionService.refresh(refreshToken),
+      ]);
+      const success = results.find((result) => result.status === "fulfilled");
+      const failure = results.find((result) => result.status === "rejected");
+      assert.ok(success && failure);
+      assert.ok(failure.reason instanceof HttpException);
+      assert.equal(failure.reason.getStatus(), 401);
+      assert.deepEqual(failure.reason.getResponse(), {
+        code: "SESSION_EXPIRED",
+        message: "Session expired",
+      });
+      const { session, tokens } = await readSession(sessionId);
+      assert.ok(session.revokedAt);
+      assert.equal(tokens.length, 2);
+      assert.equal(
+        tokens.filter((token) => token.consumedAt === null).length,
+        1,
+      );
+      await expectExpired(success.value.tokens.refreshToken);
+    });
+
+    for (const step of ["signature", "profil"] as const) {
+      it(`annule la rotation après un échec de préparation (${step})`, async (context) => {
+        const { sessionId, refreshToken } = await openSession(
+          `rotation-${step}`,
+        );
+        const before = await readSession(sessionId);
+        const fail = () => Promise.reject(new Error("détail sensible factice"));
+        if (step === "signature") {
+          context.mock.method(accessTokens, "sign", fail);
+        } else {
+          context.mock.method(moduleRef.get(CurrentUserService), "load", fail);
+        }
+        await expectLoginError(
+          sessionService.refresh(refreshToken),
+          500,
+          "INTERNAL_ERROR",
+          "Internal error",
+        );
+        assert.deepEqual(await readSession(sessionId), before);
+      });
+    }
+
+    it("annule la consommation si PostgreSQL refuse le successeur", async () => {
+      const { sessionId, refreshToken } = await openSession("rotation-write");
+      const before = await readSession(sessionId);
+      await database.db.execute(sql`
+        alter table session_refresh_tokens
+          add constraint ck_test_rotation_insert check (consumed_at is not null) not valid
+      `);
+      try {
+        await expectLoginError(
+          sessionService.refresh(refreshToken),
+          500,
+          "INTERNAL_ERROR",
+          "Internal error",
+        );
+        assert.deepEqual(await readSession(sessionId), before);
+      } finally {
+        await database.db.execute(sql`
+          alter table session_refresh_tokens drop constraint ck_test_rotation_insert
+        `);
+      }
+      await sessionService.refresh(refreshToken);
+    });
   });
 });

@@ -9,6 +9,7 @@ import { AccountConfirmationResendService } from "./accountConfirmationResend.se
 import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
+import { CurrentUserService } from "./currentUser.service";
 import { LocalLoginService } from "./localLogin.service";
 import { PasswordModule } from "./password/password.module";
 import { SessionService } from "./session/session.service";
@@ -21,6 +22,7 @@ import { SessionAccessTokenService } from "./session/sessionAccessToken.service"
   providers: [
     AuthService,
     LocalLoginService,
+    CurrentUserService,
     AccountConfirmationService,
     AccountConfirmationEmailService,
     AccountConfirmationResendService,

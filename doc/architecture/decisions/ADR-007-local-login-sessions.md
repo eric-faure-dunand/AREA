@@ -190,6 +190,13 @@ les autres claims. Un conflit ou l'absence de preuve valide donne
 `401 UNAUTHENTICATED` sans révoquer de session. Les transports mixtes
 sont refusés avec `400 VALIDATION_ERROR`.
 
+Si la demande contient un JWT et un jeton de rafraîchissement, ce dernier
+doit être le jeton courant de la session. Un jeton inconnu ou déjà consommé
+entraîne un refus `401 UNAUTHENTICATED`, même si le JWT est valide et
+désigne la même session. La session reste active. Après une rotation,
+le client peut utiliser le JWT seul ou présenter le nouveau jeton de
+rafraîchissement.
+
 ### Concurrence entre rotation et déconnexion
 
 Les deux opérations verrouillent la même ligne de `sessions` et relisent

@@ -4,16 +4,20 @@ import {
   InternalServerErrorException,
   UnauthorizedException,
 } from "@nestjs/common";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { sessions, sessionRefreshTokens } from "../../../db/schema";
 import { DatabaseService } from "../../database/database.service";
 import { CurrentUserService } from "../currentUser.service";
 import { CurrentUserDto, SessionTokensDto } from "../dto/session.dto";
-import { SessionAccessTokenService } from "./sessionAccessToken.service";
+import {
+  SessionAccessProof,
+  SessionAccessTokenService,
+} from "./sessionAccessToken.service";
 import { createRefreshToken, hashRefreshToken } from "./sessionRefreshToken";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
+const UNAUTHENTICATED = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
 const SESSION_EXPIRED = { code: "SESSION_EXPIRED", message: "Session expired" };
 
 type SessionTransaction = Pick<
@@ -25,6 +29,11 @@ type Session = Pick<
   typeof sessions.$inferSelect,
   "id" | "userId" | "expiresAt"
 >;
+
+interface SessionProofs {
+  accessToken?: string;
+  refreshToken?: string;
+}
 
 interface RefreshedSession {
   user: CurrentUserDto;
@@ -80,11 +89,89 @@ export class SessionService {
     return result;
   }
 
+  /** Révoque uniquement la session prouvée, sans renouveler ses jetons. */
+  async revoke({ accessToken, refreshToken }: SessionProofs): Promise<void> {
+    let isRevoked = false;
+    try {
+      const access =
+        accessToken === undefined
+          ? null
+          : await this.accessTokens.verifyForRevocation(accessToken);
+      if (access || accessToken === undefined) {
+        const tokenHash =
+          refreshToken === undefined
+            ? undefined
+            : hashRefreshToken(refreshToken);
+        isRevoked = await this.databaseService.db.transaction((transaction) =>
+          this.revokeSession(transaction, access, tokenHash),
+        );
+      }
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+    if (!isRevoked) {
+      throw new UnauthorizedException(UNAUTHENTICATED);
+    }
+  }
+
+  private async revokeSession(
+    transaction: SessionTransaction,
+    access: SessionAccessProof | null,
+    tokenHash: string | undefined,
+  ): Promise<boolean> {
+    const proof = access
+      ? { sessionId: access.identity.sessionId }
+      : tokenHash && { tokenHash };
+    if (!proof) {
+      return false;
+    }
+
+    const session = await this.lockSession(transaction, proof);
+    if (session?.revokedAt !== null) {
+      return false;
+    }
+    if (!(await this.hasValidProof(transaction, session, access, tokenHash))) {
+      return false;
+    }
+    const revoked = await transaction
+      .update(sessions)
+      .set({ revokedAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(sessions.id, session.id),
+          gt(sessions.expiresAt, sql`clock_timestamp()`),
+        ),
+      )
+      .returning({ id: sessions.id });
+    return revoked.length === 1;
+  }
+
+  private async hasValidProof(
+    transaction: SessionTransaction,
+    session: Session,
+    access: SessionAccessProof | null,
+    tokenHash: string | undefined,
+  ): Promise<boolean> {
+    if (access && session.userId !== access.identity.userId) {
+      return false;
+    }
+    if (tokenHash) {
+      const token = await this.readRefreshToken(
+        transaction,
+        session.id,
+        tokenHash,
+      );
+      return token?.consumedAt === null;
+    }
+    // Sans refresh courant, le JWT doit encore être valide après l'attente du verrou.
+    return access !== null && access.expiresAt.getTime() > Date.now();
+  }
+
   private async rotate(
     transaction: SessionTransaction,
     tokenHash: string,
   ): Promise<RefreshedSession | null> {
-    const session = await this.lockSession(transaction, tokenHash);
+    const session = await this.lockSession(transaction, { tokenHash });
     if (session?.revokedAt !== null) {
       return null;
     }
@@ -117,8 +204,15 @@ export class SessionService {
 
   private async lockSession(
     transaction: SessionTransaction,
-    tokenHash: string,
+    proof: { sessionId: string } | { tokenHash: string },
   ) {
+    const target =
+      "sessionId" in proof
+        ? proof.sessionId
+        : transaction
+            .select({ sessionId: sessionRefreshTokens.sessionId })
+            .from(sessionRefreshTokens)
+            .where(eq(sessionRefreshTokens.tokenHash, proof.tokenHash));
     const locked = await transaction
       .select({
         id: sessions.id,
@@ -127,12 +221,8 @@ export class SessionService {
         revokedAt: sessions.revokedAt,
       })
       .from(sessions)
-      .innerJoin(
-        sessionRefreshTokens,
-        eq(sessionRefreshTokens.sessionId, sessions.id),
-      )
-      .where(eq(sessionRefreshTokens.tokenHash, tokenHash))
-      .for("update", { of: sessions });
+      .where(eq(sessions.id, target))
+      .for("update");
     return locked.at(0);
   }
 
@@ -164,7 +254,7 @@ export class SessionService {
   ): Promise<void> {
     const consumed = await transaction
       .update(sessionRefreshTokens)
-      .set({ consumedAt: consumedAt })
+      .set({ consumedAt })
       .where(
         and(
           eq(sessionRefreshTokens.id, tokenId),

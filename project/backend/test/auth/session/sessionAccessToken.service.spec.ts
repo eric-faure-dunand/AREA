@@ -81,6 +81,44 @@ describe("SessionAccessTokenService", () => {
     }
   });
 
+  it("identifie un JWT expiré uniquement pour vérifier la cohérence des preuves", async () => {
+    const now = Math.floor(Date.now() / 1_000);
+    const claims = {
+      iss: "area",
+      aud: "area-api",
+      sub: IDENTITY.userId,
+      sid: IDENTITY.sessionId,
+      iat: now - 900,
+      exp: now - 1,
+    };
+    const header = { alg: "HS256", typ: "area-access+jwt" };
+    const expired = await new SignJWT(claims)
+      .setProtectedHeader(header)
+      .sign(KEY);
+    assert.equal(await service.verify(expired), null);
+    assert.deepEqual(await service.verifyForRevocation(expired), {
+      identity: IDENTITY,
+      expiresAt: new Date(claims.exp * 1_000),
+    });
+
+    for (const invalid of [
+      await new SignJWT(claims)
+        .setProtectedHeader(header)
+        .sign(Buffer.alloc(32, 0x22)),
+      await new SignJWT({ ...claims, aud: "another-api" })
+        .setProtectedHeader(header)
+        .sign(KEY),
+      await new SignJWT({ ...claims, sid: "invalid" })
+        .setProtectedHeader(header)
+        .sign(KEY),
+      await new SignJWT({ ...claims, iat: now - 1000 })
+        .setProtectedHeader(header)
+        .sign(KEY),
+    ]) {
+      assert.equal(await service.verifyForRevocation(invalid), null);
+    }
+  });
+
   it("rejette la configuration absente, mal formée ou trop courte sans exposer la valeur", async () => {
     for (const invalidKey of [
       undefined,

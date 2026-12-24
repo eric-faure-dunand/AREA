@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { isUUID } from "class-validator";
-import { jwtVerify, SignJWT } from "jose";
+import { errors, jwtVerify, JWTPayload, SignJWT } from "jose";
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const MILLISECONDS_PER_SECOND = 1_000;
@@ -16,6 +16,11 @@ const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 interface SessionIdentity {
   userId: string;
   sessionId: string;
+}
+
+export interface SessionAccessProof {
+  identity: SessionIdentity;
+  expiresAt: Date;
 }
 
 function hasValidLifetime(issuedAt: unknown, expiresAt: unknown): boolean {
@@ -67,28 +72,58 @@ export class SessionAccessTokenService {
   async verify(accessToken: string): Promise<SessionIdentity | null> {
     const key = this.getKey();
     try {
-      const { payload } = await jwtVerify(accessToken, key, {
-        algorithms: [SIGNING_ALGORITHM],
-        typ: TOKEN_TYPE,
-        issuer: TOKEN_ISSUER,
-        audience: TOKEN_AUDIENCE,
-        maxTokenAge: ACCESS_TOKEN_TTL_SECONDS,
-        requiredClaims: ["sub", "sid", "iat", "exp"],
-      });
-      const { sub, sid, iat, exp } = payload;
-      if (
-        typeof sub !== "string" ||
-        !isUUID(sub) ||
-        typeof sid !== "string" ||
-        !isUUID(sid) ||
-        !hasValidLifetime(iat, exp)
-      ) {
-        return null;
-      }
-      return { userId: sub, sessionId: sid };
+      const { payload } = await this.verifySignatureAndClaims(accessToken, key);
+      return this.readProof(payload)?.identity ?? null;
     } catch {
       return null;
     }
+  }
+
+  /** Un JWT expiré identifie la session pour le contrôle de cohérence uniquement. */
+  async verifyForRevocation(
+    accessToken: string,
+  ): Promise<SessionAccessProof | null> {
+    const key = this.getKey();
+    try {
+      const { payload } = await this.verifySignatureAndClaims(accessToken, key);
+      return this.readProof(payload);
+    } catch (error) {
+      // jose vérifie la signature avant les claims, puis exp avant maxTokenAge.
+      // Sur un JWT expiré, readProof contrôle encore la durée entre iat et exp.
+      if (!(error instanceof errors.JWTExpired) || error.claim !== "exp") {
+        return null;
+      }
+      return this.readProof(error.payload);
+    }
+  }
+
+  private verifySignatureAndClaims(accessToken: string, key: Buffer) {
+    return jwtVerify(accessToken, key, {
+      algorithms: [SIGNING_ALGORITHM],
+      typ: TOKEN_TYPE,
+      issuer: TOKEN_ISSUER,
+      audience: TOKEN_AUDIENCE,
+      maxTokenAge: ACCESS_TOKEN_TTL_SECONDS,
+      requiredClaims: ["sub", "sid", "iat", "exp"],
+    });
+  }
+
+  private readProof(payload: JWTPayload): SessionAccessProof | null {
+    const { sub, sid, iat, exp } = payload;
+    if (
+      typeof sub !== "string" ||
+      !isUUID(sub) ||
+      typeof sid !== "string" ||
+      !isUUID(sid) ||
+      typeof exp !== "number" ||
+      !hasValidLifetime(iat, exp)
+    ) {
+      return null;
+    }
+    return {
+      identity: { userId: sub, sessionId: sid },
+      expiresAt: new Date(exp * MILLISECONDS_PER_SECOND),
+    };
   }
 
   private getKey(): Buffer {

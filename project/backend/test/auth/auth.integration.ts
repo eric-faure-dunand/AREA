@@ -3,11 +3,13 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, it, mock } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { HttpException, INestApplication, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { count, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { SignJWT } from "jose";
 import { Pool } from "pg";
 import request from "supertest";
 import type { App } from "supertest/types";
@@ -31,6 +33,7 @@ import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
 const PASSWORD = "  Mot de Passe É\u{1F510}  ";
+const SIGNING_KEY = Buffer.alloc(32, 0x22);
 const REGISTER_PATH = "/api/auth/register";
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -75,7 +78,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
         new ConfigService({
           DATABASE_URL: url.href,
           WEB_ORIGIN: "https://web.example.test",
-          SESSION_SIGNING_KEY: Buffer.alloc(32, 0x22).toString("base64url"),
+          SESSION_SIGNING_KEY: SIGNING_KEY.toString("base64url"),
         }),
       )
       .overrideProvider(MailService)
@@ -766,7 +769,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     }
   });
 
-  describe("Rotation des jetons de rafraîchissement", () => {
+  describe("Rotation et révocation des sessions", () => {
     async function openSession(username: string) {
       const userId = await createSessionUser(username);
       const tokens = await sessionService.issue(userId);
@@ -775,6 +778,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
       return {
         userId,
         sessionId: identity.sessionId,
+        accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
       };
     }
@@ -954,5 +958,224 @@ describe("Comptes locaux sur PostgreSQL", () => {
       }
       await sessionService.refresh(refreshToken);
     });
+
+    function expectUnauthenticated(
+      proofs: Parameters<SessionService["revoke"]>[0],
+    ) {
+      return expectLoginError(
+        sessionService.revoke(proofs),
+        401,
+        "UNAUTHENTICATED",
+        "Unauthenticated",
+      );
+    }
+
+    it("révoque uniquement la session du JWT et refuse tout rafraîchissement ultérieur", async (context) => {
+      const first = await openSession("revoke-access");
+      const other = await sessionService.issue(first.userId);
+      const before = await readSession(first.sessionId);
+      const sign = context.mock.method(accessTokens, "sign");
+      await sessionService.revoke({ accessToken: first.accessToken });
+      const revoked = await readSession(first.sessionId);
+      assert.ok(revoked.session.revokedAt);
+      assert.deepEqual(revoked.tokens, before.tokens);
+      assert.equal(sign.mock.callCount(), 0);
+      await expectExpired(first.refreshToken);
+      await expectUnauthenticated({ accessToken: first.accessToken });
+      assert.equal(
+        (await sessionService.refresh(other.refreshToken)).user.id,
+        first.userId,
+      );
+    });
+
+    it("révoque avec le refresh courant seul ou accompagné d'un JWT expiré cohérent", async () => {
+      const first = await openSession("revoke-refresh");
+      await sessionService.revoke({ refreshToken: first.refreshToken });
+      await expectExpired(first.refreshToken);
+
+      const second = await openSession("revoke-expired-access");
+      const other = await sessionService.issue(second.userId);
+      const now = Math.floor(Date.now() / 1_000);
+      const expired = await new SignJWT({ sid: second.sessionId })
+        .setProtectedHeader({ alg: "HS256", typ: "area-access+jwt" })
+        .setIssuer("area")
+        .setAudience("area-api")
+        .setSubject(second.userId)
+        .setIssuedAt(now - 900)
+        .setExpirationTime(now - 1)
+        .sign(SIGNING_KEY);
+      await expectUnauthenticated({ accessToken: expired });
+      await expectUnauthenticated({
+        accessToken: expired,
+        refreshToken: other.refreshToken,
+      });
+      assert.equal(
+        (await readSession(second.sessionId)).session.revokedAt,
+        null,
+      );
+      await sessionService.revoke({
+        accessToken: expired,
+        refreshToken: second.refreshToken,
+      });
+      await expectExpired(second.refreshToken);
+      assert.equal((await readSession(second.sessionId)).tokens.length, 1);
+      await sessionService.refresh(other.refreshToken);
+    });
+
+    it("refuse les preuves manquantes, inconnues ou contradictoires sans révoquer de session", async () => {
+      const first = await openSession("revoke-conflict");
+      const other = await sessionService.issue(first.userId);
+      const anotherAccount = await openSession("revoke-other-account");
+      const wrongOwner = await accessTokens.sign(
+        { userId: anotherAccount.userId, sessionId: first.sessionId },
+        new Date(Date.now() + 60_000),
+      );
+      const unknown = await accessTokens.sign(
+        {
+          userId: first.userId,
+          sessionId: "9d36216b-9a40-4f3e-bba4-7a8a2e701577",
+        },
+        new Date(Date.now() + 60_000),
+      );
+      for (const proofs of [
+        {},
+        { accessToken: unknown.accessToken },
+        { refreshToken: "inconnu" },
+        { accessToken: "invalide", refreshToken: first.refreshToken },
+        { accessToken: first.accessToken, refreshToken: "inconnu" },
+        { accessToken: first.accessToken, refreshToken: other.refreshToken },
+        {
+          accessToken: anotherAccount.accessToken,
+          refreshToken: first.refreshToken,
+        },
+        {
+          accessToken: wrongOwner.accessToken,
+          refreshToken: first.refreshToken,
+        },
+      ]) {
+        await expectUnauthenticated(proofs);
+      }
+      const accounts = await database.db
+        .select()
+        .from(sessions)
+        .where(
+          or(
+            eq(sessions.userId, first.userId),
+            eq(sessions.userId, anotherAccount.userId),
+          ),
+        );
+      assert.equal(accounts.length, 3);
+      assert.ok(accounts.every((session) => session.revokedAt === null));
+      await sessionService.revoke({
+        accessToken: first.accessToken,
+        refreshToken: first.refreshToken,
+      });
+      await expectExpired(first.refreshToken);
+    });
+
+    it("refuse un JWT valide accompagné du refresh consommé sans révoquer la session", async () => {
+      const { sessionId, refreshToken } = await openSession("revoke-consumed");
+      const { tokens } = await sessionService.refresh(refreshToken);
+      assert.ok(await accessTokens.verify(tokens.accessToken));
+      await expectUnauthenticated({
+        accessToken: tokens.accessToken,
+        refreshToken,
+      });
+      assert.equal((await readSession(sessionId)).session.revokedAt, null);
+      await sessionService.refresh(tokens.refreshToken);
+    });
+
+    it("accepte le JWT seul après rotation et refuse le refresh consommé", async () => {
+      const { accessToken, refreshToken } = await openSession("revoke-rotated");
+      const { tokens } = await sessionService.refresh(refreshToken);
+      await expectUnauthenticated({ refreshToken });
+      await sessionService.revoke({ accessToken });
+      await expectExpired(tokens.refreshToken);
+    });
+
+    it("refuse les preuves d'une session dont l'échéance absolue est passée", async () => {
+      const { sessionId, accessToken, refreshToken } =
+        await openSession("revoke-expired");
+      await database.db
+        .update(sessions)
+        .set({
+          createdAt: sql`clock_timestamp() - interval '30 days'`,
+          expiresAt: sql`clock_timestamp()`,
+        })
+        .where(eq(sessions.id, sessionId));
+      await expectUnauthenticated({ accessToken });
+      await expectUnauthenticated({ refreshToken });
+      assert.equal((await readSession(sessionId)).session.revokedAt, null);
+    });
+
+    async function waitForLockCount(expected: number) {
+      const deadline = Date.now() + 5_000;
+      for (;;) {
+        const {
+          rows: [state],
+        } = await database.db.execute<{ total: number }>(sql`
+          select count(*)::int as total from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `);
+        if (state.total === expected) {
+          return;
+        }
+        assert.ok(
+          Date.now() < deadline,
+          "Les opérations n'attendent pas le verrou de session",
+        );
+        await setTimeout(10);
+      }
+    }
+
+    for (const first of ["rotation", "révocation"] as const) {
+      it(`sérialise la rotation et la déconnexion avec la ${first} en premier`, async () => {
+        const { sessionId, refreshToken } = await openSession(`race-${first}`);
+        const rotate = () => sessionService.refresh(refreshToken);
+        const revoke = () => sessionService.revoke({ refreshToken });
+        const operations: (
+          ReturnType<typeof rotate> | ReturnType<typeof revoke>
+        )[] = [];
+        // Le verrou initial permet de vérifier l'ordre d'attente réel dans PostgreSQL.
+        await database.db.transaction(async (transaction) => {
+          await transaction
+            .select()
+            .from(sessions)
+            .where(eq(sessions.id, sessionId))
+            .for("update");
+          operations.push(first === "rotation" ? rotate() : revoke());
+          await waitForLockCount(1);
+          operations.push(first === "rotation" ? revoke() : rotate());
+          await waitForLockCount(2);
+        });
+        const [success, failure] = await Promise.allSettled(operations);
+        assert.equal(success.status, "fulfilled");
+        assert.equal(failure.status, "rejected");
+        assert.ok(failure.reason instanceof HttpException);
+        assert.equal(failure.reason.getStatus(), 401);
+        const { session, tokens } = await readSession(sessionId);
+        if (first === "révocation") {
+          assert.deepEqual(failure.reason.getResponse(), {
+            code: "SESSION_EXPIRED",
+            message: "Session expired",
+          });
+          assert.ok(session.revokedAt);
+          assert.equal(tokens.length, 1);
+          return;
+        }
+        assert.deepEqual(failure.reason.getResponse(), {
+          code: "UNAUTHENTICATED",
+          message: "Unauthenticated",
+        });
+        assert.equal(session.revokedAt, null);
+        assert.equal(tokens.length, 2);
+        const result = success.value;
+        assert.ok(result);
+        await sessionService.revoke({
+          refreshToken: result.tokens.refreshToken,
+        });
+        await expectExpired(result.tokens.refreshToken);
+      });
+    }
   });
 });

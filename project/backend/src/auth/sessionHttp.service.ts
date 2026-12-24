@@ -8,7 +8,11 @@ import { LoginDto } from "./dto/login.dto";
 import { RefreshSessionDto } from "./dto/refreshSession.dto";
 import { CurrentUserDto, SessionTokensDto } from "./dto/session.dto";
 import { SessionService } from "./session/session.service";
-import { getRefreshToken, getSessionTransport } from "./session/sessionHttp";
+import {
+  getLogoutProofs,
+  getRefreshToken,
+  getSessionTransport,
+} from "./session/sessionHttp";
 
 @Injectable()
 export class SessionHttpService {
@@ -24,6 +28,13 @@ export class SessionHttpService {
     const token = getRefreshToken(input, headers, transport);
     const session = await this.sessions.refresh(token);
     return { ...session, ...transport };
+  }
+
+  async logout(input: RefreshSessionDto, headers: IncomingHttpHeaders) {
+    const transport = getSessionTransport(headers, this.config);
+    const proofs = getLogoutProofs(input, headers, transport);
+    await this.sessions.revoke(proofs);
+    return transport;
   }
 
   /** Contrôle le transport avant de vérifier le compte et d'émettre la session. */

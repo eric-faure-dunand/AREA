@@ -20,7 +20,11 @@ import { RegisteredUserDto } from "./dto/registeredUser.dto";
 import { ResendConfirmationDto } from "./dto/resendConfirmation.dto";
 import { SessionDto } from "./dto/session.dto";
 import { SESSION_TTL_MS } from "./session/session.service";
-import { CookieResponse, presentSession } from "./session/sessionHttp";
+import {
+  clearSessionCookies,
+  CookieResponse,
+  presentSession,
+} from "./session/sessionHttp";
 import { SessionHttpService } from "./sessionHttp.service";
 
 @Controller("api/auth")
@@ -60,6 +64,20 @@ export class AuthController {
     const session = await this.sessions.refresh(input, headers);
     const remainingMs = Math.max(0, session.expiresAt.getTime() - Date.now());
     return presentSession(response, session, remainingMs);
+  }
+
+  @Post("logout")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Header("Cache-Control", "no-store")
+  async logout(
+    @Body() input: RefreshSessionDto,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<void> {
+    const transport = await this.sessions.logout(input, headers);
+    if (!transport.isMobile) {
+      clearSessionCookies(response, transport.isSecure);
+    }
   }
 
   @Post("confirm")

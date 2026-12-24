@@ -591,3 +591,29 @@ Lors de la régénération, rendre le corps facultatif pour le web, exiger
 cookies, puis ajouter le `403`. Le contrat factice web indique encore
 `204` et le client accepte tout succès HTTP.
 [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)
+
+### Déconnexion (U7)
+
+`POST /api/auth/logout` révoque la session ciblée et répond `204` sans
+corps, avec `Cache-Control: no-store`. Aucun jeton n'est émis.
+
+- Web : envoyer un POST sans corps ni Bearer avec les cookies disponibles
+  et l'origine configurée. Après révocation, le serveur efface `area_session`
+  sur `/api` et `area_refresh` sur `/api/auth` avec `Max-Age=0` et les
+  attributs du login. En cas de refus, les cookies restent en place.
+- Mobile : envoyer `X-Area-Client: mobile` sans cookie. Utiliser
+  `Authorization: Bearer <accessToken>` sans corps, le corps JSON
+  `{ refreshToken }` seul ou les deux. Après succès, le client efface
+  ses jetons locaux.
+
+Un JWT expiré nécessite le refresh courant de la même session. Si les
+deux preuves sont fournies, un refresh consommé ou une incohérence donne
+`401 UNAUTHENTICATED` sans révocation. Ce statut couvre aussi les preuves
+absentes ou invalides. Un transport mixte ou une entrée mal formée donne
+`400 VALIDATION_ERROR`, une origine refusée `403 CSRF_ORIGIN_DENIED`
+et un échec technique `500 INTERNAL_ERROR`.
+
+Le contrat généré décrit seulement `sessionCookie` ou `bearer`. À la
+prochaine génération, préciser `area_refresh`, le mode mobile et son
+corps facultatif, la cohérence des preuves, l'effacement des cookies
+et le refus `403`. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)

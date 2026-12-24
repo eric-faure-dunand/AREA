@@ -182,6 +182,14 @@ Elle ne sert ici qu'à la révocation. Le serveur ne crée aucun jeton.
 Le succès renvoie `204` sans corps et efface les deux cookies web sur
 leurs chemins d'origine. Le mobile efface ses jetons locaux.
 
+- Web : envoyer un POST sans corps ni `Authorization`, avec les cookies
+  disponibles parmi `area_session` et `area_refresh`. Le serveur vérifie
+  l'origine et efface les deux cookies uniquement après révocation.
+- Mobile : envoyer `X-Area-Client: mobile`, sans cookie, avec
+  `Authorization: Bearer <accessToken>` seul, un corps JSON
+  `{ refreshToken }` seul ou les deux. Si le JWT a expiré, le jeton
+  de rafraîchissement courant permet encore la déconnexion.
+
 Lorsque plusieurs preuves sont présentes, vérifier leur cohérence avant
 toute révocation. Le compte et la session doivent correspondre. Un JWT
 expiré ne suffit jamais à lui seul. Si le serveur utilise ses identifiants
@@ -247,8 +255,8 @@ web entre onglets ou gérer la perte de session.
   client accepte tout succès HTTP.
 - `/api/auth/logout` : ajouter la preuve de rafraîchissement aux options
   actuelles `sessionCookie` et `bearer`, préciser le cas du JWT expiré,
-  la cohérence des preuves et l'effacement des cookies. Le format de
-  transmission de cette preuve sur mobile reste à préciser avec M7.
+  la cohérence des preuves et l'effacement des cookies. Décrire l'en-tête
+  `X-Area-Client` et le corps JSON facultatif `{ refreshToken }` pour M7.
 - Pour les deux routes, documenter `403 CSRF_ORIGIN_DENIED` et le refus
   des transports mixtes. Les clients doivent mutualiser les rotations
   simultanées, y compris entre onglets pour le web.

@@ -33,7 +33,7 @@ type Session = Pick<
   "id" | "userId" | "expiresAt"
 >;
 
-interface SessionProofs {
+export interface SessionProofs {
   accessToken?: string;
   refreshToken?: string;
 }

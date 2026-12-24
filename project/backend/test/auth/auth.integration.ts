@@ -805,6 +805,173 @@ describe("Comptes locaux sur PostgreSQL", () => {
       );
     }
 
+    function expiredJwt(sessionId: string, userId: string) {
+      const now = Math.floor(Date.now() / 1_000);
+      return new SignJWT({ sid: sessionId })
+        .setProtectedHeader({ alg: "HS256", typ: "area-access+jwt" })
+        .setIssuer("area")
+        .setAudience("area-api")
+        .setSubject(userId)
+        .setIssuedAt(now - 900)
+        .setExpirationTime(now - 1)
+        .sign(SIGNING_KEY);
+    }
+
+    describe("POST /api/auth/logout", () => {
+      const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
+
+      function logout() {
+        return request(app.getHttpServer())
+          .post("/api/auth/logout")
+          .expect("Cache-Control", "no-store");
+      }
+
+      function mobile() {
+        return logout().set("X-Area-Client", "mobile");
+      }
+
+      it("révoque la session web avec un JWT expiré et le refresh courant sans émettre de jeton", async (context) => {
+        const { sessionId, userId, refreshToken } =
+          await openSession("logout-web");
+        const other = await sessionService.issue(userId);
+        const expired = await expiredJwt(sessionId, userId);
+        const before = await readSession(sessionId);
+        const sign = context.mock.method(accessTokens, "sign");
+        const response = await logout()
+          .set("Origin", "https://web.example.test")
+          .set(
+            "Cookie",
+            `area_session=${expired}; area_refresh=${refreshToken}`,
+          )
+          .expect(204);
+        assert.equal(response.text, "");
+        assert.equal(response.get("Set-Cookie")?.length, 2);
+        const after = await readSession(sessionId);
+        assert.ok(after.session.revokedAt);
+        assert.deepEqual(after.tokens, before.tokens);
+        assert.equal(sign.mock.callCount(), 0);
+        await request(app.getHttpServer())
+          .post("/api/auth/token")
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", `area_refresh=${refreshToken}`)
+          .expect(401)
+          .expect({ code: "SESSION_EXPIRED", message: "Session expired" });
+        await request(app.getHttpServer())
+          .post("/api/auth/token")
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", `area_refresh=${other.refreshToken}`)
+          .expect(200);
+      });
+
+      it("accepte chacun des deux cookies web seul", async () => {
+        const first = await openSession("logout-web-access");
+        const second = await openSession("logout-web-refresh");
+        for (const cookie of [
+          `area_session=${first.accessToken}`,
+          `area_refresh=${second.refreshToken}`,
+        ]) {
+          await logout()
+            .set("Origin", "https://web.example.test")
+            .set("Cookie", cookie)
+            .expect(204);
+        }
+        await expectExpired(first.refreshToken);
+        await expectExpired(second.refreshToken);
+      });
+
+      for (const proof of ["bearer", "refresh", "both", "expired"] as const) {
+        it(`révoque la session mobile sans cookie (${proof})`, async () => {
+          const { userId, sessionId, accessToken, refreshToken } =
+            await openSession(`logout-${proof}`);
+          const call = mobile();
+          if (proof !== "refresh") {
+            const jwt =
+              proof === "expired"
+                ? await expiredJwt(sessionId, userId)
+                : accessToken;
+            call.set("Authorization", `Bearer ${jwt}`);
+          }
+          if (proof !== "bearer") {
+            call.send({ refreshToken });
+          }
+          const response = await call.expect(204);
+          assert.equal(response.get("Set-Cookie"), undefined);
+          assert.equal(response.text, "");
+          const { session, tokens } = await readSession(sessionId);
+          assert.ok(session.revokedAt);
+          assert.equal(tokens.length, 1);
+          await request(app.getHttpServer())
+            .post("/api/auth/token")
+            .set("X-Area-Client", "mobile")
+            .send({ refreshToken })
+            .expect(401)
+            .expect({ code: "SESSION_EXPIRED", message: "Session expired" });
+        });
+      }
+
+      it("refuse les preuves manquantes, invalides ou contradictoires sans révoquer de session", async () => {
+        const first = await openSession("logout-conflict");
+        const other = await sessionService.issue(first.userId);
+        const expired = await expiredJwt(first.sessionId, first.userId);
+        const current = await sessionService.refresh(first.refreshToken);
+        await logout()
+          .set("Origin", "https://web.example.test")
+          .expect(401)
+          .expect(denied);
+        await mobile().expect(401).expect(denied);
+        await mobile()
+          .set("Authorization", `Bearer ${expired}`)
+          .expect(401)
+          .expect(denied);
+        await mobile()
+          .set("Authorization", "Bearer invalide")
+          .send({ refreshToken: other.refreshToken })
+          .expect(401)
+          .expect(denied);
+        await mobile()
+          .set("Authorization", `Bearer ${first.accessToken}`)
+          .send({ refreshToken: first.refreshToken })
+          .expect(401)
+          .expect(denied);
+        await mobile()
+          .set("Authorization", `Bearer ${expired}`)
+          .send({ refreshToken: other.refreshToken })
+          .expect(401)
+          .expect(denied);
+        const response = await logout()
+          .set("Origin", "https://web.example.test")
+          .set(
+            "Cookie",
+            `area_session=${first.accessToken}; area_refresh=${other.refreshToken}`,
+          )
+          .expect(401)
+          .expect(denied);
+        assert.equal(response.get("Set-Cookie"), undefined);
+        await sessionService.refresh(current.tokens.refreshToken);
+        await sessionService.refresh(other.refreshToken);
+      });
+
+      it("refuse la déconnexion après l'échéance absolue de la session", async () => {
+        const { sessionId, refreshToken } = await openSession(
+          "logout-expired-session",
+        );
+        await database.db
+          .update(sessions)
+          .set({
+            createdAt: sql`clock_timestamp() - interval '30 days'`,
+            expiresAt: sql`clock_timestamp()`,
+          })
+          .where(eq(sessions.id, sessionId));
+        const response = await logout()
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", `area_refresh=${refreshToken}`)
+          .expect(401)
+          .expect(denied);
+        assert.equal(response.get("Set-Cookie"), undefined);
+        assert.equal((await readSession(sessionId)).session.revokedAt, null);
+      });
+    });
+
     describe("POST /api/auth/token", () => {
       function mobile(refreshToken: string) {
         return request(app.getHttpServer())
@@ -1126,15 +1293,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
 
       const second = await openSession("revoke-expired-access");
       const other = await sessionService.issue(second.userId);
-      const now = Math.floor(Date.now() / 1_000);
-      const expired = await new SignJWT({ sid: second.sessionId })
-        .setProtectedHeader({ alg: "HS256", typ: "area-access+jwt" })
-        .setIssuer("area")
-        .setAudience("area-api")
-        .setSubject(second.userId)
-        .setIssuedAt(now - 900)
-        .setExpirationTime(now - 1)
-        .sign(SIGNING_KEY);
+      const expired = await expiredJwt(second.sessionId, second.userId);
       await expectUnauthenticated({ accessToken: expired });
       await expectUnauthenticated({
         accessToken: expired,

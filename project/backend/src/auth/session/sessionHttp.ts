@@ -13,7 +13,7 @@ import {
   SessionDto,
   SessionTokensDto,
 } from "../dto/session.dto";
-import { SESSION_EXPIRED } from "./session.service";
+import { SESSION_EXPIRED, SessionProofs } from "./session.service";
 
 export const ACCESS_COOKIE = "area_session";
 export const REFRESH_COOKIE = "area_refresh";
@@ -69,40 +69,88 @@ export function getRefreshToken(
   headers: IncomingHttpHeaders,
   transport: SessionTransport,
 ): string {
-  if (headers.authorization !== undefined) {
-    throw new BadRequestException(INVALID_REQUEST);
-  }
   if (transport.isMobile) {
-    if (headers.cookie !== undefined || input.refreshToken === undefined) {
+    if (
+      headers.authorization !== undefined ||
+      headers.cookie !== undefined ||
+      input.refreshToken === undefined
+    ) {
       throw new BadRequestException(INVALID_REQUEST);
     }
     return input.refreshToken;
   }
 
-  // Le pipe transforme aussi un corps absent en DTO vide.
-  if (
-    input.refreshToken !== undefined ||
-    Number(headers["content-length"]) > 0 ||
-    headers["transfer-encoding"] !== undefined
-  ) {
-    throw new BadRequestException(INVALID_REQUEST);
-  }
-  return readRefreshCookie(headers.cookie);
-}
-
-function readRefreshCookie(header: string | undefined): string {
-  const cookies = header?.split(";") ?? [];
-  const refresh = cookies.filter((cookie) =>
-    cookie.trim().startsWith(`${REFRESH_COOKIE}=`),
-  );
-  if (refresh.length > 1) {
-    throw new BadRequestException(INVALID_REQUEST);
-  }
-  const token = refresh[0]?.trim().slice(REFRESH_COOKIE.length + 1);
+  assertWebRequest(input, headers);
+  const token = readCookie(headers.cookie, REFRESH_COOKIE);
   if (!token) {
     throw new UnauthorizedException(SESSION_EXPIRED);
   }
   return token;
+}
+
+export function getLogoutProofs(
+  input: RefreshSessionDto,
+  headers: IncomingHttpHeaders,
+  transport: SessionTransport,
+): SessionProofs {
+  if (!transport.isMobile) {
+    assertWebRequest(input, headers);
+    return {
+      accessToken: readCookie(headers.cookie, ACCESS_COOKIE),
+      refreshToken: readCookie(headers.cookie, REFRESH_COOKIE),
+    };
+  }
+
+  if (
+    headers.cookie !== undefined ||
+    (hasBody(headers) && !input.refreshToken)
+  ) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  const bearer = headers.authorization?.match(/^Bearer +(\S+)$/i);
+  if (headers.authorization !== undefined && !bearer) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  return { accessToken: bearer?.[1], refreshToken: input.refreshToken };
+}
+
+// Le pipe transforme aussi un corps absent en DTO vide.
+function hasBody(headers: IncomingHttpHeaders): boolean {
+  return (
+    Number(headers["content-length"]) > 0 ||
+    headers["transfer-encoding"] !== undefined
+  );
+}
+
+function assertWebRequest(
+  input: RefreshSessionDto,
+  headers: IncomingHttpHeaders,
+): void {
+  if (
+    headers.authorization !== undefined ||
+    input.refreshToken !== undefined ||
+    hasBody(headers)
+  ) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+}
+
+function readCookie(
+  header: string | undefined,
+  name: string,
+): string | undefined {
+  const cookies = header?.split(";") ?? [];
+  const matches = cookies.filter(
+    (cookie) => cookie.split("=", 1)[0].trim() === name,
+  );
+  if (matches.length > 1) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  const cookie = matches.at(0)?.trim();
+  if (cookie !== undefined && !cookie.startsWith(`${name}=`)) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  return cookie?.slice(name.length + 1);
 }
 
 function assertOrigin(
@@ -154,20 +202,45 @@ export function presentSession(
     return { user, tokens };
   }
 
+  writeSessionCookies(
+    response,
+    isSecure,
+    {
+      value: tokens.accessToken,
+      maxAge: Math.min(tokens.expiresIn * 1_000, refreshMaxAgeMs),
+    },
+    { value: tokens.refreshToken, maxAge: refreshMaxAgeMs },
+  );
+  return { user };
+}
+
+export function clearSessionCookies(
+  response: CookieResponse,
+  isSecure: boolean,
+): void {
+  const expired = { value: "", maxAge: 0 };
+  writeSessionCookies(response, isSecure, expired, expired);
+}
+
+function writeSessionCookies(
+  response: CookieResponse,
+  isSecure: boolean,
+  access: { value: string; maxAge: number },
+  refresh: { value: string; maxAge: number },
+): void {
   const options = {
     httpOnly: true,
     sameSite: "lax",
     secure: isSecure,
   } as const;
-  response.cookie(ACCESS_COOKIE, tokens.accessToken, {
+  response.cookie(ACCESS_COOKIE, access.value, {
     ...options,
     path: "/api",
-    maxAge: Math.min(tokens.expiresIn * 1_000, refreshMaxAgeMs),
+    maxAge: access.maxAge,
   });
-  response.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+  response.cookie(REFRESH_COOKIE, refresh.value, {
     ...options,
     path: "/api/auth",
-    maxAge: refreshMaxAgeMs,
+    maxAge: refresh.maxAge,
   });
-  return { user };
 }

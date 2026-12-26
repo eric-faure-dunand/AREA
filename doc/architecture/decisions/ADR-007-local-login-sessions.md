@@ -1,6 +1,6 @@
 # ADR-007 : Connexion locale et sessions AREA
 
-- Statut : Acceptée pour U6, vérification à l'intégration
+- Statut : Acceptée pour U6 et U7, intégration U8 vérifiée sur la stack locale
 - Date / Sprint : 23/12/2026, Sprint 2
 - Auteur(s) : Ana
 
@@ -26,6 +26,16 @@ Le retour OIDC doit pouvoir ouvrir le même type de session AREA.
   transport web et mobile. Les cookies HttpOnly répondent au besoin du web
   de garder les jetons hors de portée du JavaScript. Ils exigent une
   protection explicite contre le CSRF.
+
+Pour U7, une période de grâce après rotation limiterait les déconnexions
+dues à deux requêtes simultanées. Elle permettrait aussi de réutiliser
+un jeton déjà consommé. La révocation stricte reste retenue. Les clients
+doivent partager le rafraîchissement en cours.
+
+Limiter la déconnexion au JWT d'accès laisserait une session renouvelable
+après l'expiration du JWT. Rafraîchir d'abord la session créerait des
+jetons inutiles. Le jeton de rafraîchissement valide peut donc servir
+directement à révoquer la session.
 
 ## Preuves
 
@@ -148,6 +158,89 @@ couvrir `/token` et `/logout`, avec une durée de 30 jours à l'émission.
 L'échéance absolue en base reste la référence. Les réponses de session
 portent `Cache-Control: no-store`.
 
+### Rafraîchissement et déconnexion (U7)
+
+Les deux routes reprennent le contrôle d'origine du login avant toute
+mutation, y compris si un navigateur présente `X-Area-Client: mobile`.
+Les réponses de session utilisent `Cache-Control: no-store`.
+
+- Le web appelle `POST /api/auth/token` sans corps. Le serveur lit
+  `area_refresh` et renvoie `200 { user }` avec les deux cookies renouvelés.
+  Le cookie de rafraîchissement ne couvre que la durée restante jusqu'à
+  l'échéance initiale. Un JWT d'accès expiré ne bloque pas la rotation.
+- Le mobile envoie `X-Area-Client: mobile` et `{ refreshToken }`, sans
+  Bearer ni cookie. Il reçoit `200 { user, tokens }` sans cookie.
+- Un jeton inconnu, expiré, révoqué ou rejoué donne
+  `401 SESSION_EXPIRED`. En cas de rejeu, la transaction valide la
+  révocation avant que le serveur renvoie le refus. Une erreur de
+  signature ou d'écriture annule la rotation.
+- Si `iat` et `exp` coïncident après conversion en secondes entières,
+  le serveur refuse la rotation avec `401 SESSION_EXPIRED`. Il annule
+  la consommation et l'insertion des empreintes sans modifier l'échéance.
+  Les erreurs techniques restent des `500 INTERNAL_ERROR`.
+
+`POST /api/auth/logout` révoque uniquement la session identifiée par un
+JWT d'accès valide ou par le jeton de rafraîchissement courant d'une
+session active. Cette seconde preuve suffit même si le JWT a expiré.
+Elle ne sert ici qu'à la révocation. Le serveur ne crée aucun jeton.
+Le succès renvoie `204` sans corps et efface les deux cookies web sur
+leurs chemins d'origine. Le mobile efface ses jetons locaux.
+
+- Web : envoyer un POST sans corps ni `Authorization`, avec les cookies
+  disponibles parmi `area_session` et `area_refresh`. Le serveur vérifie
+  l'origine et efface les deux cookies uniquement après révocation.
+- Mobile : envoyer `X-Area-Client: mobile`, sans cookie, avec
+  `Authorization: Bearer <accessToken>` seul, un corps JSON
+  `{ refreshToken }` seul ou les deux. Si le JWT a expiré, le jeton
+  de rafraîchissement courant permet encore la déconnexion.
+
+Lorsque plusieurs preuves sont présentes, vérifier leur cohérence avant
+toute révocation. Le compte et la session doivent correspondre. Un JWT
+expiré ne suffit jamais à lui seul. Si le serveur utilise ses identifiants
+pour vérifier la cohérence, il doit d'abord contrôler la signature et
+les autres claims. Un conflit ou l'absence de preuve valide donne
+`401 UNAUTHENTICATED` sans révoquer de session. Les transports mixtes
+sont refusés avec `400 VALIDATION_ERROR`.
+
+Si la demande contient un JWT et un jeton de rafraîchissement, ce dernier
+doit être le jeton courant de la session. Un jeton inconnu ou déjà consommé
+entraîne un refus `401 UNAUTHENTICATED`, même si le JWT est valide et
+désigne la même session. La session reste active. Après une rotation,
+le client peut utiliser le JWT seul ou présenter le nouveau jeton de
+rafraîchissement.
+
+### Concurrence entre rotation et déconnexion
+
+Les deux opérations verrouillent la même ligne de `sessions` et relisent
+l'état de la session et des empreintes sous ce verrou. L'ordre des
+transactions validées détermine le résultat.
+
+- Si la déconnexion passe en premier, la rotation constate la révocation
+  et renvoie `401 SESSION_EXPIRED`. Aucun nouveau jeton n'est émis.
+- Si la rotation passe en premier, la déconnexion peut encore révoquer
+  la même session avec un JWT valide ou la nouvelle preuve de
+  rafraîchissement. Le jeton précédent, désormais consommé, ne suffit
+  plus à lui seul pour se déconnecter. Avec cette seule preuve, la
+  déconnexion renvoie `401 UNAUTHENTICATED`. Le rejeu sur `/token`
+  reste soumis à la révocation stricte.
+- Deux rotations du même jeton donnent au plus un succès. La seconde
+  détecte le rejeu et révoque la session. Le successeur est alors
+  inutilisable même si sa réponse arrive après le refus.
+
+### Protection des routes privées (U8)
+
+Le garde global exige une session active par défaut. Les routes publiques
+sont marquées `@Public()`. `@SessionRevocation()` délègue la vérification
+des preuves de déconnexion à U7. Le garde utilise la vérification stricte
+du JWT, puis contrôle `sub`, `sid`, la révocation et l'échéance de la
+session en base. `@CurrentSession()` transmet l'identité vérifiée au
+contrôleur. L'autorisation sur chaque ressource relève de son domaine.
+
+`GET /api/me` renvoie directement `CurrentUserDto` avec
+`Cache-Control: no-store`. Le cookie `area_session` ou le Bearer suffit,
+sans `Origin` ni en-tête de mode. Un refresh seul ne donne pas accès au
+profil. Les réponses `400`, `401` et `500` sont décrites dans l'OpenAPI.
+
 ### Compatibilité avec OIDC
 
 Séparer la preuve d'identité de l'émission de session AREA. U9 vérifie
@@ -174,21 +267,27 @@ web entre onglets ou gérer la perte de session.
   le rejet des transports mixtes et ajouter `CSRF_ORIGIN_DENIED` aux
   réponses 403. La spécification actuelle ne décrit que
   `ACCOUNT_NOT_CONFIRMED` pour ce statut.
-- `/api/auth/token` : rendre le corps facultatif pour le mode web.
-  Florent envoie déjà un POST sans corps. Le refresh doit être requis
-  dans le corps en mode mobile. Documenter les réponses de rotation.
-- `/api/auth/logout` et U8 : préciser l'effacement des cookies et le
-  résultat après révocation, ainsi que les erreurs liées au CSRF.
+- `/api/auth/token` : rendre le corps facultatif au niveau de la route,
+  préciser la condition par transport et documenter les deux réponses
+  `200` et les cookies. Le client web accepte tout succès HTTP.
+- `/api/auth/logout` : ajouter la preuve de rafraîchissement aux options
+  actuelles `sessionCookie` et `bearer`, préciser le cas du JWT expiré,
+  la cohérence des preuves et l'effacement des cookies. Décrire l'en-tête
+  `X-Area-Client` et le corps JSON facultatif `{ refreshToken }` pour M7.
+- Pour les deux routes, documenter `403 CSRF_ORIGIN_DENIED` et le refus
+  des transports mixtes. Les clients doivent mutualiser les rotations
+  simultanées, y compris entre onglets pour le web.
 - Web : préserver la réponse `{ user }` et le transport même origine.
-  Aligner le client sur le mécanisme CSRF retenu et régénérer les types
-  depuis le contrat serveur en coordination avec Florent.
+  Le client génère ses types depuis l'OpenAPI serveur et partage le
+  rafraîchissement en cours dans un même onglet. La coordination entre
+  onglets reste à traiter.
 - Mobile : M7 devra transmettre l'en-tête de mode, lire `tokens`, les
   placer en stockage sécurisé et gérer la rotation. Le support Bearer
   existe déjà dans le client API. Coordonner ce raccordement avec Hilal.
 
-Le contrôle d'origine ci-dessus est retenu pour le login. U7 et U8
-devront préciser son extension aux autres mutations authentifiées par
-cookie et évaluer la nécessité d'un jeton CSRF complémentaire.
+Le garde contrôle l'origine des mutations privées utilisant les cookies.
+Les tests vérifient le refus d'un en-tête mobile forgé. La nécessité
+d'un jeton CSRF complémentaire reste à évaluer.
 Le nettoyage des empreintes reste à définir. Le générateur OpenAPI
 backend annoncé par le dépôt n'est pas disponible dans cette branche.
 L'OpenAPI et les types générés sont conservés dans ce lot.
@@ -209,5 +308,19 @@ Les tests HTTP du login couvrent les deux transports, les attributs des
 cookies, les erreurs expurgées et le refus CSRF avec un en-tête mobile
 forgé. Le test PostgreSQL vérifie que les deux réponses déclenchent une
 émission réelle et que le JWT mobile désigne la session dont l'empreinte
-est persistée. La rotation et la révocation par les routes privées
-restent à vérifier avec U7 et U8.
+est persistée.
+
+Les 24 et 26/12/2026, `sh test/testLoginStack.sh` a vérifié la rotation et
+la révocation U7 sur PostgreSQL 16 avec les images Docker du serveur et
+du web. Chromium a renouvelé puis supprimé les deux cookies HTTPS. Le
+test HTTP mobile a confirmé le refus du rejeu et la révocation avec un
+JWT expiré accompagné du refresh courant.
+
+Le 26/12/2026, la même stack a confirmé le refus sans preuve des deux
+routes privées implémentées, `GET /api/me` et `POST /api/auth/logout`.
+Après rechargement, Chromium a restauré le profil. Après retrait du
+cookie d'accès, le client web a reçu `401` sur `/api/me`, renouvelé
+les cookies via `/api/auth/token` et relancé `/api/me` avec succès.
+Le Bearer mobile a permis de lire le profil. Le JWT encore valide a
+été refusé après déconnexion ou rejeu, tandis qu'une autre session du
+compte restait active. [Résultats et limites](../../../project/backend/README.md#protection-des-routes-privées-et-profil-u8)

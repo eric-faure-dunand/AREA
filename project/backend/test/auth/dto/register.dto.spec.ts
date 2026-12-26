@@ -14,6 +14,7 @@ import request from "supertest";
 import type { App } from "supertest/types";
 import { AppModule } from "../../../src/app.module";
 import { RegisterDto } from "../../../src/auth/dto/register.dto";
+import { Public } from "../../../src/common/auth/sessionPolicy.decorator";
 import { ApiValidationPipe } from "../../../src/common/validation/apiValidation.pipe";
 
 const VALID_INPUT = {
@@ -121,6 +122,7 @@ describe("RegisterDto via le ValidationPipe", () => {
 
 @Controller("test/registration-input")
 class RegistrationInputTestController {
+  @Public()
   @Post()
   validate(@Body() input: RegisterDto): Omit<RegisterDto, "password"> {
     return {

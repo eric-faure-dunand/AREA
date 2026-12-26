@@ -16,12 +16,21 @@ export function onSessionExpired(listener: SessionExpiredListener): () => void {
   };
 }
 
-async function refreshSession(): Promise<boolean> {
+let pendingRefresh: Promise<boolean> | null = null;
+
+async function requestSessionRefresh(): Promise<boolean> {
   const response = await globalThis.fetch(
     new URL(REFRESH_SESSION_PATH, window.location.origin),
     { method: "POST", credentials: "same-origin" },
   );
   return response.ok;
+}
+
+function refreshSession(): Promise<boolean> {
+  pendingRefresh ??= requestSessionRefresh().finally(() => {
+    pendingRefresh = null;
+  });
+  return pendingRefresh;
 }
 
 export async function fetchWithSessionRefresh(

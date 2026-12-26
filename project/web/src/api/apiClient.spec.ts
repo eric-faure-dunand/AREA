@@ -59,6 +59,35 @@ describe("fetchWithSessionRefresh after a 401", () => {
   });
 });
 
+describe("fetchWithSessionRefresh with simultaneous 401 responses", () => {
+  it("shares one refresh between the requests, then allows a new one", async () => {
+    let isExpired = true;
+    const calls = stubFetch(({ path }) => {
+      if (path === "/api/auth/token") {
+        isExpired = false;
+        return emptyResponse();
+      }
+      return isExpired
+        ? jsonResponse({ code: "UNAUTHENTICATED" }, 401)
+        : jsonResponse({ id: "1" });
+    });
+    const refreshCount = () =>
+      calls.filter(({ path }) => path === "/api/auth/token").length;
+
+    const responses = await Promise.all([
+      fetchWithSessionRefresh(new Request(ME_URL)),
+      fetchWithSessionRefresh(new Request(ME_URL)),
+    ]);
+
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    expect(refreshCount()).toBe(1);
+
+    isExpired = true;
+    await fetchWithSessionRefresh(new Request(ME_URL));
+    expect(refreshCount()).toBe(2);
+  });
+});
+
 describe("fetchWithSessionRefresh on authentication routes", () => {
   it("never refreshes after a failed authentication route", async () => {
     const calls = stubFetch(() =>

@@ -130,8 +130,8 @@ du catalogue applicatif.
 `ck_service_connections_connected_credentials` exige au moins une des trois
 valeurs de credential non nulle et non vide pour `connected`.
 `reconnect_required` est possible sans credential. Cette vérification porte
-sur la cohérence de la ligne. Le format chiffré et la possibilité d’utiliser
-le credential sont du ressort de l’appelant et de C8.
+sur la cohérence de la ligne. Le format chiffré et le refus d’une valeur
+altérée relèvent de C8 (section suivante).
 
 #### Interface de remplacement
 
@@ -152,8 +152,8 @@ class ExampleConnector {
     return this.connections.replace({
       userId: "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c",
       serviceId: "discord",
-      encryptedCredentials: {
-        webhookUrlEncrypted: "chiffre-factice-pour-la-documentation",
+      credentials: {
+        webhookUrl: "https://discord.example.test/api/webhooks/factice",
       },
       scopes: ["webhook.incoming"],
       status: "connected",
@@ -170,7 +170,9 @@ export class ExampleConnectorModule {}
 ```
 
 Le compte fictif devrait exister en base pour exécuter cet exemple.
-L’appelant fournit les credentials déjà chiffrés. Le résultat contient
+L’appelant fournit les credentials en clair : `replace()` les chiffre avant
+l’écriture et aucune autre partie du serveur ne manipule la forme chiffrée.
+Une valeur vide ou absente est enregistrée à `NULL`. Le résultat contient
 uniquement `id`. Une erreur de persistance renvoie `INTERNAL_ERROR` sans
 exposer les valeurs ni les détails PostgreSQL.
 
@@ -180,6 +182,45 @@ l’ensemble des credentials et métadonnées. Tout credential optionnel omis,
 ainsi que `expiresAt` ou `account` omis, devient `NULL`. L’appelant fournit
 les portées et le statut à chaque écriture. Les choix et les responsabilités
 sont détaillés dans [l’architecture](../../doc/architecture/ARCHITECTURE.md#persistance-des-connexions-déléguées).
+
+#### Chiffrement des credentials (C8)
+
+`ServiceConnectionsService` est le seul accès à `service_connections`. Il
+chiffre dans `replace()` et déchiffre dans `find(userId, serviceId)`, qui
+renvoie `null` sans connexion, sinon le statut et les credentials en clair.
+Le chiffrement est décrit dans
+[ADR-006](../../doc/architecture/decisions/ADR-006-chiffrement-des-jetons.md)
+et implémenté dans [src/credentialEncryption](src/credentialEncryption).
+
+| Variable                      | Rôle                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TOKEN_ENCRYPTION_KEYS`       | Liste `identifiant:clé` séparée par des virgules. Chaque clé fait 32 octets aléatoires en base64url canonique sans padding (43 caractères). |
+| `TOKEN_ENCRYPTION_ACTIVE_KEY` | Identifiant de la clé qui chiffre les nouvelles valeurs. Les autres clés de la liste servent seulement à relire les valeurs déjà chiffrées. |
+
+Les deux variables sont fournies hors du dépôt, comme `SESSION_SIGNING_KEY`.
+Sans clé valide, toute écriture ou lecture de credential renvoie
+`INTERNAL_ERROR` sans toucher à la base. Pour générer une clé :
+
+```sh
+node -e 'process.stdout.write("k1:" + require("node:crypto").randomBytes(32).toString("base64url"))'
+```
+
+Chaque valeur est stockée sous la forme
+`v1:<identifiant de clé>:<nonce>:<chiffré>:<tag>`. Les données associées lient
+le chiffré à son compte, à son service et à sa colonne : une valeur recopiée
+vers une autre ligne ou une autre colonne est refusée. Si une valeur ne se
+déchiffre pas, `find()` passe la connexion à `reconnect_required` et lève
+`CredentialDecryptionError`, sans valeur ni chiffré dans le message.
+
+Pour changer de clé, ajouter la nouvelle en tête de `TOKEN_ENCRYPTION_KEYS`,
+la déclarer dans `TOKEN_ENCRYPTION_ACTIVE_KEY` et garder l’ancienne tant que
+des valeurs l’utilisent. Le rechiffrement des anciennes valeurs est la tâche
+SC-5.
+
+Sur PostgreSQL 16, les tests de `serviceConnections.integration.ts` vérifient
+qu’aucun credential n’apparaît en clair dans `SELECT * FROM
+service_connections` et qu’un octet modifié en base est refusé, avec passage
+à `reconnect_required`.
 
 #### Vérifications C4
 
@@ -488,8 +529,8 @@ l'audience `area-api`. Les seuls autres claims sont l'identifiant du compte
 (`sub`), celui de la session (`sid`), l'émission (`iat`) et l'expiration
 (`exp`). La durée est bornée à 15 minutes et à l'échéance absolue de la
 session. `SessionAccessTokenService` fournit à U7 la signature et à U8 la
-validation du JWT. U8 devra également vérifier le statut en base avant
-d'autoriser un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
+validation du JWT. U8 vérifie aussi le statut en base avant d'autoriser
+un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
 
 ### Connexion locale HTTP
 
@@ -508,7 +549,7 @@ succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
 contrat et la proposition de limitation des tentatives sont décrits
 dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).
 
-#### Vérification Docker du login (U6, lot 4B)
+#### Vérification Docker des sessions (U6 à U8)
 
 Depuis la racine du dépôt, avec Node.js, les dépendances web et Chromium
 installés, Docker Compose v2, OpenSSL et curl :
@@ -529,7 +570,7 @@ Le certificat autosigné est réservé au navigateur de test et les
 ports des conteneurs sont attribués sur la boucle locale. Le script
 utilise des données fictives et supprime ses ressources à la fin.
 
-Résultats observés le 23/12/2026 sur la branche U6 :
+Résultats du login observés le 23/12/2026 sur la branche U6 :
 
 - Chromium a soumis le formulaire du client web via nginx au backend
   réel. En HTTPS, l'origine correspondait à `WEB_ORIGIN`, la réponse
@@ -549,16 +590,158 @@ Résultats observés le 23/12/2026 sur la branche U6 :
 - Après connexion, `GET /api/me` répondait encore `404`. Le client web
   utilise cette route au chargement pour restaurer son état de session.
   Le test valide le login et l'émission des cookies. La restauration
-  après rechargement, la rotation et la déconnexion restent à intégrer.
+  après rechargement et la déconnexion restaient à intégrer à cette date.
 
 Le refus d'origine `403 CSRF_ORIGIN_DENIED` est observable sur la stack
 mais manque dans l'énumération du `403` de `POST /api/auth/login`.
 Le commentaire d'en-tête d'`openapi.yaml` désigne `npm run openapi`, absent
-du backend et de la branche distante `openapi` consultée. Avec l'équipe,
+du backend. La branche distante `openapi` a été supprimée. Avec l'équipe,
 retrouver ou rétablir d'abord le générateur et sa source serveur, puis
 déclarer les deux codes `403` et les réponses web et mobile avant de
 régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
-puis `npm run api:check` depuis `project/mobile`. Le web génère encore
-ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
-serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
-de ces fichiers générés.
+puis `npm run api:check` depuis `project/mobile`. Le web génère aussi
+ses types depuis ce contrat et le vérifie en CI (`npm run api:check`
+depuis `project/web`). Ce lot ne modifie aucun de ces fichiers générés.
+
+### Rafraîchissement de session (U7)
+
+`POST /api/auth/token` applique le contrôle d'origine du login et renvoie
+`Cache-Control: no-store`. Les deux transports utilisent la même rotation
+atomique et conservent l'échéance absolue de la session.
+
+- Web : envoyer un POST sans corps avec `area_refresh`. Le serveur répond
+  `200 { user }` et renouvelle les cookies `area_session` et `area_refresh`
+  avec les attributs du login. Leur durée est limitée au temps restant.
+  Un JWT d'accès expiré ne bloque pas la rotation.
+- Mobile : envoyer `X-Area-Client: mobile` et le corps JSON
+  `{ refreshToken }`, sans cookie ni en-tête `Authorization`. Le serveur
+  répond `200 { user, tokens }` sans poser de cookie.
+
+Un corps invalide ou un mélange de transports donne `400 VALIDATION_ERROR`.
+Une origine refusée donne `403 CSRF_ORIGIN_DENIED`. Un cookie de
+rafraîchissement absent ou un jeton inconnu, expiré, révoqué ou rejoué donne
+`401 SESSION_EXPIRED`. Une erreur technique donne `500 INTERNAL_ERROR`.
+Si l'émission et l'échéance tombent dans la même seconde, aucun JWT
+valide ne peut être émis sans dépasser l'échéance. Le serveur renvoie
+`401 SESSION_EXPIRED` et annule la rotation sans consommer le refresh
+ni conserver de nouvelle empreinte.
+
+Le rejeu révoque la session, y compris le successeur déjà émis. Les clients
+doivent donc mutualiser les demandes concurrentes de rafraîchissement.
+
+Le fichier généré `openapi.yaml` impose encore un corps pour les deux
+transports, rend `refreshToken` facultatif et omet le refus d'origine.
+Lors de la régénération, rendre le corps facultatif pour le web, exiger
+`refreshToken` pour le mobile, préciser les deux réponses `200` et les
+cookies, puis ajouter le `403`. Le contrat serveur décrit une réponse
+`200` et le client web accepte tout succès HTTP.
+[ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)
+
+### Déconnexion (U7)
+
+`POST /api/auth/logout` révoque la session ciblée et répond `204` sans
+corps, avec `Cache-Control: no-store`. Aucun jeton n'est émis.
+
+- Web : envoyer un POST sans corps ni Bearer avec les cookies disponibles
+  et l'origine configurée. Après révocation, le serveur efface `area_session`
+  sur `/api` et `area_refresh` sur `/api/auth` avec `Max-Age=0` et les
+  attributs du login. En cas de refus, les cookies restent en place.
+- Mobile : envoyer `X-Area-Client: mobile` sans cookie. Utiliser
+  `Authorization: Bearer <accessToken>` sans corps, le corps JSON
+  `{ refreshToken }` seul ou les deux. Après succès, le client efface
+  ses jetons locaux.
+
+Un JWT expiré nécessite le refresh courant de la même session. Si les
+deux preuves sont fournies, un refresh consommé ou une incohérence donne
+`401 UNAUTHENTICATED` sans révocation. Ce statut couvre aussi les preuves
+absentes ou invalides. Un transport mixte ou une entrée mal formée donne
+`400 VALIDATION_ERROR`, une origine refusée `403 CSRF_ORIGIN_DENIED`
+et un échec technique `500 INTERNAL_ERROR`.
+
+Le contrat généré décrit seulement `sessionCookie` ou `bearer`. À la
+prochaine génération, préciser `area_refresh`, le mode mobile et son
+corps facultatif, la cohérence des preuves, l'effacement des cookies
+et le refus `403`. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)
+
+### Intégration du cycle des sessions (U7, lot 6)
+
+Relancer `sh test/testLoginStack.sh` depuis la racine avec les mêmes
+prérequis que pour U6. Le script réutilise le projet Compose temporaire,
+le serveur Node 22 Alpine, PostgreSQL 16 avec le rôle applicatif
+`area_server`, nginx et le proxy HTTPS local de test.
+
+Résultats observés le 24/12/2026 et confirmés le 26/12/2026 sur la branche U7 :
+
+- Chromium a utilisé le formulaire de connexion et le bouton de déconnexion
+  du client web. Entre les deux, le test a lancé un `fetch` de même origine
+  depuis la page, sans corps, vers `/api/auth/token`. Le serveur a répondu
+  `200 { user }` et Chromium a enregistré les deux cookies renouvelés.
+  Après le `204` de déconnexion, les deux cookies avaient disparu du
+  navigateur et le refresh de la session révoquée a reçu `401 SESSION_EXPIRED`.
+- En HTTP mobile simulé, le login et la rotation ont renvoyé
+  `{ user, tokens }` sans cookie. Le rejeu du refresh initial a produit
+  `401 SESSION_EXPIRED` et rendu son successeur inutilisable. Pour une
+  autre session, le test a signé un JWT expiré avec la clé éphémère
+  de la stack. Le JWT seul a reçu `401 UNAUTHENTICATED`. Avec le refresh
+  courant, la déconnexion a renvoyé `204` sans émettre de jeton.
+- PostgreSQL a conservé l'identifiant et l'échéance initiale à chaque
+  rotation. Le bilan était de trois sessions révoquées, cinq empreintes
+  et aucune session active. Les journaux de `db`, `server` et
+  `client_web` ne contenaient aucun des marqueurs fictifs recherchés
+  pour les identifiants, mots de passe, jetons, empreintes et clé de
+  signature. Ce contrôle porte sur les requêtes de cette stack.
+
+### Protection des routes privées et profil (U8)
+
+Le garde global protège les routes par défaut. Les routes publiques
+portent `@Public()`. La déconnexion utilise `@SessionRevocation()` pour
+accepter les preuves prévues par U7, y compris un refresh courant seul.
+Pour les autres accès privés, le serveur vérifie le JWT et relit la
+session dans PostgreSQL à chaque requête. Le compte et la session doivent
+correspondre à `sub` et `sid`, sans révocation ni expiration.
+
+`GET /api/me` accepte `area_session` ou un Bearer, sans exiger `Origin`
+ni `X-Area-Client`. Le profil est directement `{ id, email, username,
+identities }` avec `Cache-Control: no-store`. Chaque identité expose
+uniquement `provider`. Un refresh seul ne permet pas de lire le profil.
+Une preuve absente ou invalide donne `401 UNAUTHENTICATED`, un mélange
+de transports `400 VALIDATION_ERROR` et une erreur technique
+`500 INTERNAL_ERROR`. Ces réponses figurent dans l'OpenAPI serveur.
+Les écarts du login, du refresh et de la déconnexion décrits plus haut
+restent à corriger lors de la régénération du contrat.
+
+#### Résultats Docker observés le 26/12/2026
+
+Le script `sh test/testLoginStack.sh` vérifie les deux routes privées
+implémentées, `GET /api/me` et `POST /api/auth/logout`. Sans preuve,
+les deux renvoient `401 UNAUTHENTICATED`. La requête de déconnexion
+web utilise l'origine autorisée pour isoler le contrôle des preuves.
+
+- Chromium recharge la page et retrouve le profil après un seul
+  `GET /api/me` à `200`. Le test retire ensuite uniquement
+  `area_session` et recharge la page. Le proxy HTTPS observe la
+  séquence réelle `GET /api/me` à `401`, `POST /api/auth/token` à
+  `200`, puis `GET /api/me` à `200`. Le client web déclenche lui-même
+  la rotation et affiche le profil. Chromium conserve les deux cookies
+  renouvelés, puis les supprime à la déconnexion.
+- Le Bearer mobile donne accès au même profil. Après déconnexion ou
+  rejeu du refresh, le JWT de la session révoquée reçoit immédiatement
+  `401 UNAUTHENTICATED` avant son expiration. Une autre session du
+  même compte reste utilisable dans les deux cas.
+- Les journaux de `db`, `server` et `client_web` ne contenaient aucun
+  des marqueurs fictifs recherchés, y compris le hash du mot de passe,
+  les identifiants de session, les jetons et leurs empreintes.
+
+#### Intégration restante
+
+- **M7** doit connecter les appels mobiles, stocker les deux jetons de
+  façon sécurisée, remplacer la paire après rotation et la supprimer à
+  la déconnexion. Le client API ajoute actuellement le Bearer si un
+  jeton est disponible. Il faut l'omettre pour `/token`. Le test HTTP
+  ne valide pas l'APK, le stockage Android ni la reprise après redémarrage.
+- **Concurrence** : le client web partage désormais le rafraîchissement
+  en cours entre les requêtes d'un même onglet qui reçoivent un `401`
+  hors authentification. La coordination entre onglets et la mutualisation
+  côté mobile restent à intégrer. Deux demandes avec le même refresh
+  peuvent révoquer la session même si la première a réussi. Après
+  `401 SESSION_EXPIRED`, revenir à la connexion sans rejouer l'ancien jeton.

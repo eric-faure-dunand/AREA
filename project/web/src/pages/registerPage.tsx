@@ -12,6 +12,8 @@ import { errorMessageKey, fieldErrorKey } from "../i18n/errorMessage";
 import { isLanguage, type Language } from "../i18n/i18n";
 
 const FALLBACK_LOCALE: Language = "en";
+const USERNAME_LENGTH = { min: 3, max: 32 };
+const PASSWORD_LENGTH = { min: 12 };
 
 interface RegisterFormProps {
   isSubmitting: boolean;
@@ -19,7 +21,7 @@ interface RegisterFormProps {
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
 }
 
-function RegisterForm({ isSubmitting, failure, onSubmit }: RegisterFormProps) {
+function RegisterFields({ failure }: Pick<RegisterFormProps, "failure">) {
   const { t } = useTranslation();
   const fieldError = (field: string) => {
     const key = fieldErrorKey(failure?.details ?? [], field);
@@ -27,7 +29,7 @@ function RegisterForm({ isSubmitting, failure, onSubmit }: RegisterFormProps) {
   };
 
   return (
-    <form onSubmit={onSubmit}>
+    <>
       <TextField
         label={t("auth.register.email")}
         name="email"
@@ -37,20 +39,33 @@ function RegisterForm({ isSubmitting, failure, onSubmit }: RegisterFormProps) {
         error={fieldError("email")}
       />
       <TextField
-        label={t("auth.register.username")}
+        label={t("auth.register.username", USERNAME_LENGTH)}
         name="username"
         autoComplete="username"
         isRequired
+        minLength={USERNAME_LENGTH.min}
+        maxLength={USERNAME_LENGTH.max}
         error={fieldError("username")}
       />
       <TextField
-        label={t("auth.register.password")}
+        label={t("auth.register.password", PASSWORD_LENGTH)}
         name="password"
         type="password"
         autoComplete="new-password"
         isRequired
+        minLength={PASSWORD_LENGTH.min}
         error={fieldError("password")}
       />
+    </>
+  );
+}
+
+function RegisterForm({ isSubmitting, failure, onSubmit }: RegisterFormProps) {
+  const { t } = useTranslation();
+
+  return (
+    <form onSubmit={onSubmit}>
+      <RegisterFields failure={failure} />
       {failure !== null && (
         <FormAlert tone="error">{t(errorMessageKey(failure.code))}</FormAlert>
       )}

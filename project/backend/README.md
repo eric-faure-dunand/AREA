@@ -558,7 +558,6 @@ du backend et de la branche distante `openapi` consultée. Avec l'équipe,
 retrouver ou rétablir d'abord le générateur et sa source serveur, puis
 déclarer les deux codes `403` et les réponses web et mobile avant de
 régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
-puis `npm run api:check` depuis `project/mobile`. Le web génère encore
-ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
-serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
-de ces fichiers générés.
+puis `npm run api:check` depuis `project/mobile`. Le web génère aussi
+ses types depuis ce contrat et le vérifie en CI (`npm run api:check`
+depuis `project/web`). Ce lot ne modifie aucun de ces fichiers générés.

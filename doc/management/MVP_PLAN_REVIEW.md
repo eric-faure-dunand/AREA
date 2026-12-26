@@ -292,28 +292,27 @@ Proposition au **26/12/2026**, à valider en sprint planning. Les responsables s
 
 | | Tâches | Points |
 |---|---:|---:|
-| Faites | 37 | 91 |
-| En relecture (#336 à #339) | 9 | 22 |
-| Restantes, dont celles prévues au MVP et non finies | 206 | 514 |
+| Faites | 46 | 114 |
+| En relecture (#338, #339) | 3 | 6 |
+| Restantes, dont celles prévues au MVP et non finies | 203 | 507 |
 
 **Méthode :** les 254 tâches qui ont un responsable, des points et un sprint dans les plans de `doc/`, sauf les livrables du MVP et du rendu final. Une tâche est faite si son résultat est sur `dev`, ou si la section 1 la compte comme faite. Deux doublons sont retirés : CX-3 (même travail que C5) et CX-5 (même travail que C11). Le relevé vient du dépôt et des PR : chaque responsable doit confirmer ses propres tâches.
 
 **Constats :**
 
-1. **Le rythme observé ne permet pas de tout faire.** 113 points faits ou en relecture entre le 30/11 et le 26/12, soit environ 28 par semaine. À ce rythme, les 514 points restants demandent environ 18 semaines. La date du rendu final n'est pas connue ([#214](https://github.com/eric-faure-dunand/AREA/issues/214)) : c'est la première information à obtenir.
-2. **Le workflow de bout en bout du MVP ([#100](https://github.com/eric-faure-dunand/AREA/issues/100)) n'est pas livré**, et tout le reste en dépend. Le chemin critique côté serveur (sessions, autorisations, validation, moteur, hooks) compte 84 points, dont 48 pour Ana et 34 pour Eric.
+1. **Le rythme observé ne permet pas de tout faire.** 120 points faits ou en relecture entre le 30/11 et le 26/12, soit environ 30 par semaine. À ce rythme, les 507 points restants demandent environ 17 semaines. La date du rendu final n'est pas connue ([#214](https://github.com/eric-faure-dunand/AREA/issues/214)) : c'est la première information à obtenir.
+2. **Le workflow de bout en bout du MVP ([#100](https://github.com/eric-faure-dunand/AREA/issues/100)) n'est pas livré**, et tout le reste en dépend. Le chemin critique côté serveur (autorisations, validation, moteur, hooks) compte 79 points, dont 43 pour Ana et 34 pour Eric. Les sessions (U6 à U8) sont livrées.
 3. **L'OpenAPI et le serveur ne décrivent pas le même workflow.** `openapi.yaml` a une liste plate `nodes` avec `branch`, le code du serveur attend la forme imbriquée de [C12.md](../RNCP/C12.md). À corriger avant tout enregistrement depuis un client.
 
 ### 4.2 Sprints 4 et 5
 
 Dimensionnés sur le rythme observé (5 à 8 points par personne). Le moteur passe en premier, comme demandé par la décision sur les features ([PR #331](https://github.com/eric-faure-dunand/AREA/pull/331)).
 
-**Sprint 4, du 28/12 au 01/01 : enregistrer un workflow valide, avec une vraie session**
+**Sprint 4, du 28/12 au 01/01 : enregistrer un workflow valide**
 
 | Tâche | Issue | Responsable | Pts | Dépend de |
 |---|---|---|---:|---|
-| U7 : prolongation et déconnexion (commencée, branche `121-u7-session-refresh-logout`) | [#121](https://github.com/eric-faure-dunand/AREA/issues/121) | Ana | 3 | — |
-| U8 : routes privées protégées, et `GET /api/me` | [#121](https://github.com/eric-faure-dunand/AREA/issues/121) | Ana | 2 | U7 |
+| C7, C10 : services avec leur statut de connexion, services sans autorisation | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) | Ana | 4 | — |
 | ME1 : frontières du moteur (ADR) | [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Eric et Ana | 2 | — |
 | ME3, ME5 : validation de la structure, exposée à l'enregistrement | [#119](https://github.com/eric-faure-dunand/AREA/issues/119), [#120](https://github.com/eric-faure-dunand/AREA/issues/120) | Eric | 5 | ME1 |
 | Aligner le workflow d'`openapi.yaml` sur le code du serveur | [#166](https://github.com/eric-faure-dunand/AREA/issues/166) | À attribuer (Soha ou Eric) | — | — |
@@ -328,9 +327,9 @@ Dimensionnés sur le rythme observé (5 à 8 points par personne). Le moteur pas
 |---|---|---|---:|---|
 | ME6, DF4 : interpréteur et résolution des références | [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Eric | 8 | ME3 |
 | ME4, ME7, DF5 : opérateurs, exécutions enregistrées, clé absente | [#127](https://github.com/eric-faure-dunand/AREA/issues/127), [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Ana | 8 | ME3, ME6 |
-| WC6, WB7 : session restaurée, données entre nœuds | [#221](https://github.com/eric-faure-dunand/AREA/issues/221), [#247](https://github.com/eric-faure-dunand/AREA/issues/247) | Florent | 7 | U8, WB4 |
+| WB7 : données entre nœuds | [#247](https://github.com/eric-faure-dunand/AREA/issues/247) | Florent | 5 | WB4 |
 | WC7, WB3 : catalogue, choix du trigger | [#229](https://github.com/eric-faure-dunand/AREA/issues/229), [#246](https://github.com/eric-faure-dunand/AREA/issues/246) | Soha | 5 | CX-2 pour le vrai catalogue |
-| M7, L7 : connexion et composants accessibles du mobile | [#222](https://github.com/eric-faure-dunand/AREA/issues/222) | Hilal | 6 | U7, U8 |
+| M7, L7 : connexion et composants accessibles du mobile | [#222](https://github.com/eric-faure-dunand/AREA/issues/222) | Hilal | 6 | M6 |
 
 ### 4.3 Suite, dans l'ordre
 
@@ -338,8 +337,8 @@ Les dates seront posées quand celle du rendu final sera connue. Les tâches de 
 
 | Lot | Contenu | Issues | Responsables | Dépend de |
 |---|---|---|---|---|
-| 1. Hook NASA et réactions Discord : fin du workflow du MVP | H1 à H7, CX-1, CX-2, DF1, DF2, C5, C6, C7, C9, C10, ME9 | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) à [#129](https://github.com/eric-faure-dunand/AREA/issues/129) | Eric, Ana, Hilal (CX-2) | Sprint 5, #336 pour C5 |
-| 2. Connexion OIDC | U2, U9, U10, U11, M8, U13 | [#219](https://github.com/eric-faure-dunand/AREA/issues/219), [#220](https://github.com/eric-faure-dunand/AREA/issues/220) | Eric, Ana, Hilal, Soha | U8 |
+| 1. Hook NASA et réactions Discord : fin du workflow du MVP | H1 à H7, CX-1, CX-2, DF1, DF2, C5, C6, C9, ME9 | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) à [#129](https://github.com/eric-faure-dunand/AREA/issues/129) | Eric, Ana, Hilal (CX-2) | Sprint 5 |
+| 2. Connexion OIDC | U2, U9, U10, U11, M8, U13 | [#219](https://github.com/eric-faure-dunand/AREA/issues/219), [#220](https://github.com/eric-faure-dunand/AREA/issues/220) | Eric, Ana, Hilal, Soha | — |
 | 3. Clients complets | C11, WC8, WB5, WB6, WB8 à WB10, L12, M9 à M12 | [#229](https://github.com/eric-faure-dunand/AREA/issues/229), [#246](https://github.com/eric-faure-dunand/AREA/issues/246), [#253](https://github.com/eric-faure-dunand/AREA/issues/253) à [#255](https://github.com/eric-faure-dunand/AREA/issues/255) | Soha, Florent, Hilal | Lot 1 |
 | 4. Autres services : au moins 6, dont 3 en OAuth2, et 12 Actions et REActions | C12 à C16, H8, ME10 | [#223](https://github.com/eric-faure-dunand/AREA/issues/223) à [#228](https://github.com/eric-faure-dunand/AREA/issues/228), [#241](https://github.com/eric-faure-dunand/AREA/issues/241) | Eric, Ana | Lot 1 |
 | 5. Features sélectionnées | AN, AE, RT, SC-5 à SC-10, SB | [#266](https://github.com/eric-faure-dunand/AREA/issues/266) à [#269](https://github.com/eric-faure-dunand/AREA/issues/269) | Eric, Soha, Ana, Florent, Hilal | Moteur (AN, RT), C5 (SC-7) ; SYS-BACKUP peut commencer tout de suite |
@@ -353,20 +352,20 @@ Points des tâches restantes, sans celles en relecture. Une tâche partagée est
 | Membre | Prévu au MVP, non fini | Final | Total |
 |---|---:|---:|---:|
 | Hilal | 71,5 | 49 | 120,5 |
-| Ana | 71 | 46,5 | 117,5 |
+| Ana | 66 | 46,5 | 112,5 |
 | Eric | 76 | 30,5 | 106,5 |
 | Soha | 50 | 53 | 103 |
-| Florent | 36,5 | 30 | 66,5 |
-| **Total** | **305** | **209** | **514** |
+| Florent | 34,5 | 30 | 64,5 |
+| **Total** | **298** | **209** | **507** |
 
-La répartition n'est pas équitable : Florent a environ 36 points de moins que la moyenne (103), alors que le chemin critique repose sur Ana et Eric.
+La répartition n'est pas équitable : Florent a environ 37 points de moins que la moyenne (101), alors que le chemin critique repose sur Ana et Eric.
 
 ### 4.5 À décider en sprint planning
 
 | Décision | Pourquoi |
 |---|---|
 | Obtenir la date du rendu final auprès du local manager ([#214](https://github.com/eric-faure-dunand/AREA/issues/214)) | Sans elle, les lots ne peuvent pas être datés |
-| Réduire le périmètre ou accepter l'écart | 514 points au rythme observé ne tiennent pas dans quelques semaines. Les seuils du sujet et les 10 points de features passent avant le reste |
+| Réduire le périmètre ou accepter l'écart | 507 points au rythme observé ne tiennent pas dans quelques semaines. Les seuils du sujet et les 10 points de features passent avant le reste |
 | Donner à Florent une partie du travail sans responsable ou du chemin critique | Écart de charge de la section 4.4. La CI commune est la candidate la plus simple : la CI du web existe déjà |
 | Attribuer la correction de l'OpenAPI et le déploiement en ligne | Aucun responsable aujourd'hui |
 | Garder un seul responsable pour C5 / CX-3 et C11 / CX-5 | Même travail prévu dans deux plans |

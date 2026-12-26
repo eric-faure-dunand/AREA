@@ -29,6 +29,7 @@ import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { SessionService } from "../../src/auth/session/session.service";
 import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessToken.service";
+import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
@@ -769,7 +770,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     }
   });
 
-  describe("Rotation et révocation des sessions", () => {
+  describe("Sessions sur PostgreSQL", () => {
     async function openSession(username: string) {
       const userId = await createSessionUser(username);
       const tokens = await sessionService.issue(userId);
@@ -816,6 +817,198 @@ describe("Comptes locaux sur PostgreSQL", () => {
         .setExpirationTime(now - 1)
         .sign(SIGNING_KEY);
     }
+
+    describe("Vérification des sessions actives", () => {
+      function authenticate(accessToken: string) {
+        return moduleRef.get(SessionAuthenticationService).authenticate({
+          authorization: `Bearer ${accessToken}`,
+        });
+      }
+
+      function expectDenied(accessToken: string) {
+        return expectLoginError(
+          authenticate(accessToken),
+          401,
+          "UNAUTHENTICATED",
+          "Unauthenticated",
+        );
+      }
+
+      it("identifie la même session par cookie ou Bearer sans modifier les empreintes", async () => {
+        const { userId, sessionId, accessToken, refreshToken } =
+          await openSession("active-session");
+        const before = await readSession(sessionId);
+        const cookie = `area_session=${accessToken}; area_refresh=${refreshToken}`;
+        const service = moduleRef.get(SessionAuthenticationService);
+        assert.deepEqual(await service.authenticate({ cookie }), {
+          userId,
+          sessionId,
+        });
+        assert.deepEqual(await authenticate(accessToken), {
+          userId,
+          sessionId,
+        });
+        await expectLoginError(
+          service.authenticate({ cookie: `area_refresh=${refreshToken}` }),
+          401,
+          "UNAUTHENTICATED",
+          "Unauthenticated",
+        );
+        await expectDenied(refreshToken);
+        assert.deepEqual(await readSession(sessionId), before);
+      });
+
+      it("refuse un JWT expiré, une session inconnue et un compte différent du titulaire", async () => {
+        const { userId, sessionId, accessToken } =
+          await openSession("active-owner");
+        const other = await createSessionUser("active-other");
+        await expectDenied(await expiredJwt(sessionId, userId));
+        for (const identity of [
+          { userId: other, sessionId },
+          { userId, sessionId: "9d36216b-9a40-4f3e-bba4-7a8a2e701577" },
+        ]) {
+          const signed = await accessTokens.sign(
+            identity,
+            new Date(Date.now() + 60_000),
+          );
+          await expectDenied(signed.accessToken);
+        }
+        assert.deepEqual(await authenticate(accessToken), {
+          userId,
+          sessionId,
+        });
+      });
+
+      it("refuse un JWT encore valide après révocation, expiration ou suppression de la session", async () => {
+        const first = await openSession("active-revoked");
+        const other = await sessionService.issue(first.userId);
+        await sessionService.revoke({ refreshToken: first.refreshToken });
+        await expectDenied(first.accessToken);
+        assert.equal(
+          (await authenticate(other.accessToken)).userId,
+          first.userId,
+        );
+
+        const expired = await openSession("active-expired");
+        await database.db
+          .update(sessions)
+          .set({
+            createdAt: sql`clock_timestamp() - interval '30 days'`,
+            expiresAt: sql`clock_timestamp()`,
+          })
+          .where(eq(sessions.id, expired.sessionId));
+        await expectDenied(expired.accessToken);
+
+        const removed = await openSession("active-removed");
+        await database.db.delete(users).where(eq(users.id, removed.userId));
+        await expectDenied(removed.accessToken);
+      });
+    });
+
+    describe("GET /api/me", () => {
+      const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
+
+      function me() {
+        return request(app.getHttpServer()).get("/api/me");
+      }
+
+      it("refuse les preuves absentes, invalides ou expirées avant de charger le profil", async (context) => {
+        const { sessionId, userId, refreshToken } =
+          await openSession("me-invalid");
+        const expired = await expiredJwt(sessionId, userId);
+        const load = context.mock.method(
+          moduleRef.get(CurrentUserService),
+          "load",
+        );
+        await me().expect(401).expect(denied);
+        await me()
+          .set("Cookie", `area_refresh=${refreshToken}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", "Bearer invalide")
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Cookie", `area_session=${expired}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${expired}`)
+          .expect(401)
+          .expect(denied);
+        assert.equal(load.mock.callCount(), 0);
+      });
+
+      it("retourne uniquement le profil du compte authentifié pour chaque transport", async () => {
+        const web = await openSession("me-web");
+        const mobile = await openSession("me-mobile");
+        await database.db
+          .update(users)
+          .set({ locale: "fr", passwordHash: await passwords.hash(PASSWORD) })
+          .where(eq(users.id, web.userId));
+        await database.db.insert(externalIdentities).values({
+          userId: web.userId,
+          provider: "google",
+          sub: "subject-me-prive",
+        });
+        const cookie = `area_session=${web.accessToken}`;
+        const bearer = `Bearer ${mobile.accessToken}`;
+        await me()
+          .set("Cookie", cookie)
+          .query({ userId: mobile.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect({
+            id: web.userId,
+            email: "me-web@example.test",
+            username: "me-web",
+            identities: [{ provider: "google" }],
+          });
+        await me()
+          .set("Authorization", bearer)
+          .query({ userId: web.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect({
+            id: mobile.userId,
+            email: "me-mobile@example.test",
+            username: "me-mobile",
+            identities: [],
+          });
+        await me()
+          .set("Cookie", cookie)
+          .set("Authorization", bearer)
+          .expect(400)
+          .expect({ code: "VALIDATION_ERROR", message: "Invalid request" });
+      });
+
+      it("refuse immédiatement le JWT après déconnexion sans affecter l'autre session", async () => {
+        const first = await openSession("me-revoked");
+        const other = await sessionService.issue(first.userId);
+        const cookie = `area_session=${first.accessToken}`;
+        await me().set("Cookie", cookie).expect(200);
+        await request(app.getHttpServer())
+          .post("/api/auth/logout")
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", cookie)
+          .expect(204);
+        await me().set("Cookie", cookie).expect(401).expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${first.accessToken}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${other.accessToken}`)
+          .expect(200)
+          .expect({
+            id: first.userId,
+            email: "me-revoked@example.test",
+            username: "me-revoked",
+            identities: [],
+          });
+      });
+    });
 
     describe("POST /api/auth/logout", () => {
       const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };

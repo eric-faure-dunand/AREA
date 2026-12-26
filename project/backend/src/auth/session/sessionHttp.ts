@@ -50,18 +50,41 @@ export function getSessionTransport(
   const isSecure = config.get<string>("NODE_ENV") === "production";
   assertOrigin(config, headers, isMobile, isSecure);
 
-  const hasSessionCookie = headers.cookie?.split(";").some((cookie) => {
-    const name = cookie.split("=", 1)[0].trim();
-    return name === ACCESS_COOKIE || name === REFRESH_COOKIE;
-  });
   if (
-    (isMobile && hasSessionCookie) ||
+    (isMobile && hasSessionCookie(headers.cookie)) ||
     (!isMobile && headers["x-area-client"] !== undefined)
   ) {
     throw new BadRequestException(INVALID_REQUEST);
   }
 
   return { isMobile, isSecure };
+}
+
+function hasSessionCookie(header: string | undefined): boolean {
+  return (header?.split(";") ?? []).some((cookie) => {
+    const name = cookie.split("=", 1)[0].trim();
+    return name === ACCESS_COOKIE || name === REFRESH_COOKIE;
+  });
+}
+
+function readBearer(authorization: string | undefined): string | undefined {
+  return authorization?.match(/^Bearer +(\S+)$/i)?.[1];
+}
+
+export function getAccessToken(
+  headers: IncomingHttpHeaders,
+): string | undefined {
+  const client = headers["x-area-client"];
+  const hasBearer = headers.authorization !== undefined;
+  if (
+    (client !== undefined && client !== "mobile") ||
+    ((hasBearer || client === "mobile") && hasSessionCookie(headers.cookie))
+  ) {
+    throw new BadRequestException(INVALID_REQUEST);
+  }
+  return hasBearer
+    ? readBearer(headers.authorization)
+    : readCookie(headers.cookie, ACCESS_COOKIE);
 }
 
 export function getRefreshToken(
@@ -107,11 +130,11 @@ export function getLogoutProofs(
   ) {
     throw new BadRequestException(INVALID_REQUEST);
   }
-  const bearer = headers.authorization?.match(/^Bearer +(\S+)$/i);
+  const bearer = readBearer(headers.authorization);
   if (headers.authorization !== undefined && !bearer) {
     throw new BadRequestException(INVALID_REQUEST);
   }
-  return { accessToken: bearer?.[1], refreshToken: input.refreshToken };
+  return { accessToken: bearer, refreshToken: input.refreshToken };
 }
 
 // Le pipe transforme aussi un corps absent en DTO vide.
@@ -151,6 +174,24 @@ function readCookie(
     throw new BadRequestException(INVALID_REQUEST);
   }
   return cookie?.slice(name.length + 1);
+}
+
+export function assertPrivateOrigin(
+  headers: IncomingHttpHeaders,
+  config: ConfigService,
+): void {
+  const hasCookie = hasSessionCookie(headers.cookie);
+  if (!hasCookie && headers.authorization === undefined) {
+    return;
+  }
+  // Le transport dépend des preuves reçues, même si le mode mobile est forgé.
+  const isMobile = !hasCookie;
+  assertOrigin(
+    config,
+    headers,
+    isMobile,
+    config.get<string>("NODE_ENV") === "production",
+  );
 }
 
 function assertOrigin(

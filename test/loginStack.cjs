@@ -108,6 +108,7 @@ function prepareAccounts() {
   `,
   );
   assert.equal(role, "area_server");
+  return hash;
 }
 
 function sessionCounts() {
@@ -212,8 +213,41 @@ async function verifyRefusals() {
     400,
     validationError,
   );
+  await verifyProfile(undefined, 401);
+  await assertRefused(
+    undefined,
+    { Origin: origin },
+    401,
+    unauthenticated,
+    logoutPath,
+  );
+  console.log(
+    "OK : /api/me et /api/auth/logout refusent une requête sans preuve.",
+  );
   assert.equal(sessionCounts(), "0|0");
   console.log("OK : refus HTTP expurgés, sans cookie ni session persistée.");
+}
+
+async function verifyProfile(accessToken, status) {
+  const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+  const response = await fetch(backend + "/api/me", {
+    headers,
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get("set-cookie"), null);
+  if (status === 200) {
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  assert.deepEqual(
+    await response.json(),
+    status === 200 ? publicUser : unauthenticated,
+  );
+}
+
+async function verifyRevokedAccess(accessToken) {
+  assert.ok(claimsOf(accessToken).exp > Date.now() / 1000);
+  await verifyProfile(accessToken, 401);
 }
 
 async function mobileSession(path, input) {
@@ -293,14 +327,16 @@ function expiredAccessToken(sessionId) {
   );
 }
 
-async function verifyMobile() {
+async function verifyMobile(other) {
   const login = { ...credentials, identifier: " LOGIN-DOCKER@EXAMPLE.TEST " };
   const initial = await mobileSession(loginPath, login);
+  await verifyProfile(initial.accessToken, 200);
   const verifyRotation = beforeRotation(initial);
   const renewed = await mobileSession(refreshPath, {
     refreshToken: initial.refreshToken,
   });
   verifyRotation(renewed);
+  await verifyProfile(renewed.accessToken, 200);
   await assertRefused(
     { refreshToken: initial.refreshToken },
     mobile,
@@ -309,6 +345,8 @@ async function verifyMobile() {
     refreshPath,
   );
   assert.ok(sessionState(renewed).revoked);
+  await verifyRevokedAccess(renewed.accessToken);
+  await verifyProfile(other.accessToken, 200);
   await assertRefused(
     { refreshToken: renewed.refreshToken },
     mobile,
@@ -316,9 +354,10 @@ async function verifyMobile() {
     sessionExpired,
     refreshPath,
   );
-  console.log("OK : rotation mobile, rejeu refusé et successeur révoqué.");
+  console.log(
+    "OK : profil mobile par Bearer, rejeu refusé et JWT révoqué, autre session active.",
+  );
 
-  const other = await mobileSession(loginPath, login);
   const expired = expiredAccessToken(sessionState(other).id);
   const headers = { ...mobile, Authorization: `Bearer ${expired}` };
   await assertRefused(undefined, headers, 401, unauthenticated, logoutPath);
@@ -331,6 +370,7 @@ async function verifyMobile() {
   assert.equal(response.headers["set-cookie"], undefined);
   const state = sessionState(other);
   assert.ok(state.revoked && !state.consumed);
+  await verifyRevokedAccess(other.accessToken);
   await assertRefused(body, mobile, 401, sessionExpired, refreshPath);
   console.log(
     "OK : JWT expiré seul refusé, déconnexion mobile avec refresh courant et aucun nouveau jeton.",
@@ -339,8 +379,10 @@ async function verifyMobile() {
 }
 
 async function main() {
-  prepareAccounts();
+  const passwordHash = prepareAccounts();
   await verifyRefusals();
+  const other = await mobileSession(loginPath, credentials);
+  await verifyProfile(other.accessToken, 200);
   const webTokens = await verifyBrowser({
     origin,
     upstream,
@@ -352,6 +394,11 @@ async function main() {
     beforeRotation,
   });
   assert.ok(sessionState(webTokens[1]).revoked);
+  await verifyRevokedAccess(webTokens[1].accessToken);
+  await verifyProfile(other.accessToken, 200);
+  console.log(
+    "OK : JWT web refusé immédiatement après déconnexion, autre session active.",
+  );
   await assertRefused(
     { refreshToken: webTokens[1].refreshToken },
     mobile,
@@ -359,7 +406,7 @@ async function main() {
     sessionExpired,
     refreshPath,
   );
-  const mobileTokens = await verifyMobile();
+  const mobileTokens = await verifyMobile(other);
   assert.equal(sessionCounts(), "3|5");
   assert.equal(
     database("SELECT count(*) FROM sessions WHERE revoked_at IS NULL;"),
@@ -374,6 +421,7 @@ async function main() {
   const output = logs.stdout + logs.stderr;
   for (const value of [
     password.trim(),
+    passwordHash,
     "mot-de-passe-incorrect-factice",
     "subject-docker-prive",
     publicUser.email,
@@ -382,6 +430,9 @@ async function main() {
     process.env.SESSION_SIGNING_KEY,
     process.env.DB_ADMIN_PASSWORD,
     process.env.DB_SERVER_PASSWORD,
+    ...[...webTokens, ...mobileTokens].map(
+      ({ accessToken }) => claimsOf(accessToken).sid,
+    ),
     ...[...webTokens, ...mobileTokens].flatMap(
       ({ accessToken, refreshToken }) =>
         refreshToken

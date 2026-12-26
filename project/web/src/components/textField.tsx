@@ -6,6 +6,8 @@ interface TextFieldProps {
   type?: "text" | "email" | "password";
   autoComplete?: string;
   isRequired?: boolean;
+  minLength?: number;
+  maxLength?: number;
   error?: string;
 }
 
@@ -15,6 +17,8 @@ export function TextField({
   type = "text",
   autoComplete,
   isRequired = false,
+  minLength,
+  maxLength,
   error,
 }: TextFieldProps) {
   const inputId = useId();
@@ -30,6 +34,8 @@ export function TextField({
         type={type}
         autoComplete={autoComplete}
         required={isRequired}
+        minLength={minLength}
+        maxLength={maxLength}
         aria-invalid={hasError}
         aria-describedby={hasError ? errorId : undefined}
       />

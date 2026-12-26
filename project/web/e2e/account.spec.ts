@@ -9,13 +9,13 @@ test("a user signs in with the keyboard only", async ({ page }) => {
   await page.goto("/login");
 
   await tabTo(page, page.getByLabel("Adresse e-mail ou nom d’utilisateur"));
-  await page.keyboard.type("ada");
+  await page.keyboard.type("alice");
   await page.keyboard.press("Tab");
   await page.keyboard.type("correct horse");
   await page.keyboard.press("Enter");
 
-  await expect(page.getByText("Bonjour ada !")).toBeVisible();
-  await expect(page.getByText("Connecté en tant que ada")).toBeVisible();
+  await expect(page.getByText("Bonjour alice !")).toBeVisible();
+  await expect(page.getByText("Connecté en tant que alice")).toBeVisible();
 });
 
 test("wrong credentials are announced", async ({ page }) => {
@@ -37,15 +37,43 @@ test("a visitor creates an account", async ({ page }) => {
   await page.goto("/register");
 
   await page.getByLabel("Adresse e-mail").fill("ada@example.com");
-  await page.getByLabel("Nom d’utilisateur").fill("ada");
+  await page.getByLabel("Nom d’utilisateur (3 à 32 caractères)").fill("ada");
   await page
-    .getByLabel("Mot de passe (8 caractères minimum)")
+    .getByLabel("Mot de passe (12 caractères minimum)")
     .fill("correct horse");
   await page.getByRole("button", { name: "Créer mon compte" }).click();
 
   await expect(page.getByRole("status")).toHaveText(
     "Compte créé. Ouvrez le lien reçu par e-mail pour le confirmer.",
   );
+});
+
+test("a password shorter than the server accepts is not sent", async ({
+  page,
+}) => {
+  const registrations: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/auth/register") {
+      registrations.push(request.url());
+    }
+  });
+  await page.goto("/register");
+
+  await page.getByLabel("Adresse e-mail").fill("ada@example.com");
+  await page
+    .getByLabel("Nom d’utilisateur (3 à 32 caractères)")
+    .pressSequentially("ada");
+  const password = page.getByLabel("Mot de passe (12 caractères minimum)");
+  await password.pressSequentially("elevenchars");
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+
+  await expect(password).toBeFocused();
+  expect(
+    await password.evaluate(
+      (input: HTMLInputElement) => input.validity.tooShort,
+    ),
+  ).toBe(true);
+  expect(registrations).toEqual([]);
 });
 
 test("the confirmation link confirms the account", async ({ page }) => {

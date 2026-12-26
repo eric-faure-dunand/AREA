@@ -11,6 +11,16 @@ describe("TextField", () => {
     expect(input).toHaveAttribute("aria-invalid", "false");
   });
 
+  it("passes the length limits to the input", () => {
+    render(
+      <TextField label="Pseudo" name="username" minLength={3} maxLength={32} />,
+    );
+
+    const input = screen.getByLabelText("Pseudo");
+    expect(input).toHaveAttribute("minlength", "3");
+    expect(input).toHaveAttribute("maxlength", "32");
+  });
+
   it("links its error message to the field", () => {
     render(
       <TextField

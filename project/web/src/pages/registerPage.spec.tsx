@@ -23,9 +23,12 @@ function respondToRegister(registerResponse: () => Response) {
 
 async function fillRegister(email: string) {
   await userEvent.type(await screen.findByLabelText("Adresse e-mail"), email);
-  await userEvent.type(screen.getByLabelText("Nom d’utilisateur"), "ada");
   await userEvent.type(
-    screen.getByLabelText("Mot de passe (8 caractères minimum)"),
+    screen.getByLabelText("Nom d’utilisateur (3 à 32 caractères)"),
+    "ada",
+  );
+  await userEvent.type(
+    screen.getByLabelText("Mot de passe (12 caractères minimum)"),
     "correct horse",
   );
   await userEvent.click(

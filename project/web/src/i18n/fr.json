@@ -10,6 +10,8 @@
   "errors": {
     "UNKNOWN": "Une erreur inattendue est survenue. Réessayez.",
     "NETWORK": "Le serveur est injoignable. Vérifiez votre connexion.",
+    "INTERNAL_ERROR": "Le serveur a rencontré un problème. Réessayez plus tard.",
+    "CSRF_ORIGIN_DENIED": "Connexion refusée depuis cette adresse. Ouvrez AREA à son adresse habituelle.",
     "VALIDATION_ERROR": "Certains champs sont invalides.",
     "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
     "SESSION_EXPIRED": "Votre session a expiré. Reconnectez-vous.",
@@ -35,8 +37,8 @@
     "register": {
       "title": "Créer un compte",
       "email": "Adresse e-mail",
-      "username": "Nom d’utilisateur",
-      "password": "Mot de passe (8 caractères minimum)",
+      "username": "Nom d’utilisateur ({{min}} à {{max}} caractères)",
+      "password": "Mot de passe ({{min}} caractères minimum)",
       "submit": "Créer mon compte",
       "success": "Compte créé. Ouvrez le lien reçu par e-mail pour le confirmer.",
       "hasAccount": "Déjà un compte ? Se connecter"
@@ -51,7 +53,7 @@
       "title": "Recevoir un nouveau lien de confirmation",
       "email": "Adresse e-mail",
       "submit": "Envoyer un nouveau lien",
-      "success": "Si un compte existe avec cette adresse, un nouveau lien vient d’être envoyé."
+      "success": "Si un compte existe avec cette adresse, un nouveau lien va être envoyé."
     },
     "callback": {
       "title": "Connexion",
@@ -75,6 +77,6 @@
     "REQUIRED": "Ce champ est obligatoire.",
     "EMAIL_INVALID": "Adresse e-mail invalide.",
     "USERNAME_INVALID": "Nom d’utilisateur invalide.",
-    "PASSWORD_TOO_SHORT": "Le mot de passe doit contenir au moins 8 caractères."
+    "PASSWORD_TOO_SHORT": "Le mot de passe est trop court."
   }
 }

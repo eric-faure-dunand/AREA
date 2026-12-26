@@ -10,6 +10,8 @@
   "errors": {
     "UNKNOWN": "Something went wrong. Please try again.",
     "NETWORK": "The server cannot be reached. Check your connection.",
+    "INTERNAL_ERROR": "The server ran into a problem. Try again later.",
+    "CSRF_ORIGIN_DENIED": "Sign-in refused from this address. Open AREA at its usual address.",
     "VALIDATION_ERROR": "Some fields are invalid.",
     "UNAUTHENTICATED": "Your session has expired. Please sign in again.",
     "SESSION_EXPIRED": "Your session has expired. Please sign in again.",
@@ -35,8 +37,8 @@
     "register": {
       "title": "Create an account",
       "email": "Email address",
-      "username": "Username",
-      "password": "Password (at least 8 characters)",
+      "username": "Username ({{min}} to {{max}} characters)",
+      "password": "Password (at least {{min}} characters)",
       "submit": "Create my account",
       "success": "Account created. Open the link sent by email to confirm it.",
       "hasAccount": "Already have an account? Sign in"
@@ -51,7 +53,7 @@
       "title": "Get a new confirmation link",
       "email": "Email address",
       "submit": "Send a new link",
-      "success": "If an account exists with this address, a new link has just been sent."
+      "success": "If an account exists with this address, a new link will be sent."
     },
     "callback": {
       "title": "Sign in",
@@ -75,6 +77,6 @@
     "REQUIRED": "This field is required.",
     "EMAIL_INVALID": "Invalid email address.",
     "USERNAME_INVALID": "Invalid username.",
-    "PASSWORD_TOO_SHORT": "The password must be at least 8 characters long."
+    "PASSWORD_TOO_SHORT": "The password is too short."
   }
 }

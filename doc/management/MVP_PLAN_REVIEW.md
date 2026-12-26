@@ -7,7 +7,7 @@ Ce document est l'analyse du plan demandée au MVP (tâche MVP-8 de [MVP_DELIVER
 | 1. État des lieux du plan du Milestone 1 | [#137](https://github.com/eric-faure-dunand/AREA/issues/137) | **Rédigée** (section 1) |
 | 2. Changements significatifs | [#138](https://github.com/eric-faure-dunand/AREA/issues/138) | **Rédigée** (section 2) |
 | 3. Analyse de chaque changement | [#139](https://github.com/eric-faure-dunand/AREA/issues/139) | **Rédigée** (section 3) |
-| 4. Plan restant mis à jour | [#140](https://github.com/eric-faure-dunand/AREA/issues/140) | À rédiger |
+| 4. Plan restant mis à jour | [#140](https://github.com/eric-faure-dunand/AREA/issues/140) | **Rédigée** (section 4), à valider en sprint planning |
 | 5. Révisions reportées dans la documentation | [#141](https://github.com/eric-faure-dunand/AREA/issues/141) | À rédiger |
 
 ## 1. État des lieux du plan du Milestone 1
@@ -283,3 +283,90 @@ Les coûts sont donnés en story points quand les plans en donnent (tâches ajou
 | CH-16 | Le sujet demande des preuves défendables ; chaque issue ajoutait ses preuves au fil de l'eau | Rédaction d'un document par compétence (C7, C11, C12, C13) en plus de la documentation du produit | Les preuves sont regroupées et relues avec le code ; elles doivent rester à jour avec lui |
 | CH-17 | Section 1 : sur 41 tâches du Sprint 1, une seule faite au 06/12 ; premier code le 10/12 | 49 tâches en retard au 06/12, à absorber par les Sprints 2 et 3 en plus des 131 tâches prévues | Plan restant à revoir ([#140](https://github.com/eric-faure-dunand/AREA/issues/140)) : priorités, report au Final des tâches non critiques |
 | CH-18 | `Build.yml` toujours commenté ; chaque client a ajouté sa propre CI pour ne pas attendre | La CI commune (#159 à #162) reste à faire ; les CI par client sont à intégrer ou à garder | Les PR du serveur ne sont pas encore vérifiées automatiquement ; la règle « CI obligatoire » ne peut pas encore être activée |
+
+## 4. Plan restant
+
+Proposition au **26/12/2026**, à valider en sprint planning. Les responsables sont ceux des plans de tâches existants : cette section ne réattribue rien. Une tâche sans responsable est marquée « à attribuer ».
+
+### 4.1 Où en est le plan
+
+| | Tâches | Points |
+|---|---:|---:|
+| Faites | 37 | 91 |
+| En relecture (#336 à #339) | 9 | 22 |
+| Restantes, dont celles prévues au MVP et non finies | 206 | 514 |
+
+**Méthode :** les 254 tâches qui ont un responsable, des points et un sprint dans les plans de `doc/`, sauf les livrables du MVP et du rendu final. Une tâche est faite si son résultat est sur `dev`, ou si la section 1 la compte comme faite. Deux doublons sont retirés : CX-3 (même travail que C5) et CX-5 (même travail que C11). Le relevé vient du dépôt et des PR : chaque responsable doit confirmer ses propres tâches.
+
+**Constats :**
+
+1. **Le rythme observé ne permet pas de tout faire.** 113 points faits ou en relecture entre le 30/11 et le 26/12, soit environ 28 par semaine. À ce rythme, les 514 points restants demandent environ 18 semaines. La date du rendu final n'est pas connue ([#214](https://github.com/eric-faure-dunand/AREA/issues/214)) : c'est la première information à obtenir.
+2. **Le workflow de bout en bout du MVP ([#100](https://github.com/eric-faure-dunand/AREA/issues/100)) n'est pas livré**, et tout le reste en dépend. Le chemin critique côté serveur (sessions, autorisations, validation, moteur, hooks) compte 84 points, dont 48 pour Ana et 34 pour Eric.
+3. **L'OpenAPI et le serveur ne décrivent pas le même workflow.** `openapi.yaml` a une liste plate `nodes` avec `branch`, le code du serveur attend la forme imbriquée de [C12.md](../RNCP/C12.md). À corriger avant tout enregistrement depuis un client.
+
+### 4.2 Sprints 4 et 5
+
+Dimensionnés sur le rythme observé (5 à 8 points par personne). Le moteur passe en premier, comme demandé par la décision sur les features ([PR #331](https://github.com/eric-faure-dunand/AREA/pull/331)).
+
+**Sprint 4, du 28/12 au 01/01 : enregistrer un workflow valide, avec une vraie session**
+
+| Tâche | Issue | Responsable | Pts | Dépend de |
+|---|---|---|---:|---|
+| U7 : prolongation et déconnexion (commencée, branche `121-u7-session-refresh-logout`) | [#121](https://github.com/eric-faure-dunand/AREA/issues/121) | Ana | 3 | — |
+| U8 : routes privées protégées, et `GET /api/me` | [#121](https://github.com/eric-faure-dunand/AREA/issues/121) | Ana | 2 | U7 |
+| ME1 : frontières du moteur (ADR) | [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Eric et Ana | 2 | — |
+| ME3, ME5 : validation de la structure, exposée à l'enregistrement | [#119](https://github.com/eric-faure-dunand/AREA/issues/119), [#120](https://github.com/eric-faure-dunand/AREA/issues/120) | Eric | 5 | ME1 |
+| Aligner le workflow d'`openapi.yaml` sur le code du serveur | [#166](https://github.com/eric-faure-dunand/AREA/issues/166) | À attribuer (Soha ou Eric) | — | — |
+| WC4, WC5 : pages protégées, charte visuelle | [#244](https://github.com/eric-faure-dunand/AREA/issues/244) | Soha | 5 | — |
+| WB4 : éditer la structure d'un workflow | [#246](https://github.com/eric-faure-dunand/AREA/issues/246) | Florent | 5 | WB2 (#339) |
+| CI commune : linter, tests, build du serveur | [#159](https://github.com/eric-faure-dunand/AREA/issues/159) à [#162](https://github.com/eric-faure-dunand/AREA/issues/162) | À attribuer | — | — |
+| M6, L3 : inscription et traductions du mobile | [#222](https://github.com/eric-faure-dunand/AREA/issues/222), [#265](https://github.com/eric-faure-dunand/AREA/issues/265) | Hilal | 6 | — |
+
+**Sprint 5, du 04/01 au 08/01 : exécuter ce workflow**
+
+| Tâche | Issue | Responsable | Pts | Dépend de |
+|---|---|---|---:|---|
+| ME6, DF4 : interpréteur et résolution des références | [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Eric | 8 | ME3 |
+| ME4, ME7, DF5 : opérateurs, exécutions enregistrées, clé absente | [#127](https://github.com/eric-faure-dunand/AREA/issues/127), [#128](https://github.com/eric-faure-dunand/AREA/issues/128) | Ana | 8 | ME3, ME6 |
+| WC6, WB7 : session restaurée, données entre nœuds | [#221](https://github.com/eric-faure-dunand/AREA/issues/221), [#247](https://github.com/eric-faure-dunand/AREA/issues/247) | Florent | 7 | U8, WB4 |
+| WC7, WB3 : catalogue, choix du trigger | [#229](https://github.com/eric-faure-dunand/AREA/issues/229), [#246](https://github.com/eric-faure-dunand/AREA/issues/246) | Soha | 5 | CX-2 pour le vrai catalogue |
+| M7, L7 : connexion et composants accessibles du mobile | [#222](https://github.com/eric-faure-dunand/AREA/issues/222) | Hilal | 6 | U7, U8 |
+
+### 4.3 Suite, dans l'ordre
+
+Les dates seront posées quand celle du rendu final sera connue. Les tâches de clôture gardent les périodes relatives F-3 à F-0 de [AREA-final-deliverables-plan.md](../AREA-final-deliverables-plan.md).
+
+| Lot | Contenu | Issues | Responsables | Dépend de |
+|---|---|---|---|---|
+| 1. Hook NASA et réactions Discord : fin du workflow du MVP | H1 à H7, CX-1, CX-2, DF1, DF2, C5, C6, C7, C9, C10, ME9 | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) à [#129](https://github.com/eric-faure-dunand/AREA/issues/129) | Eric, Ana, Hilal (CX-2) | Sprint 5, #336 pour C5 |
+| 2. Connexion OIDC | U2, U9, U10, U11, M8, U13 | [#219](https://github.com/eric-faure-dunand/AREA/issues/219), [#220](https://github.com/eric-faure-dunand/AREA/issues/220) | Eric, Ana, Hilal, Soha | U8 |
+| 3. Clients complets | C11, WC8, WB5, WB6, WB8 à WB10, L12, M9 à M12 | [#229](https://github.com/eric-faure-dunand/AREA/issues/229), [#246](https://github.com/eric-faure-dunand/AREA/issues/246), [#253](https://github.com/eric-faure-dunand/AREA/issues/253) à [#255](https://github.com/eric-faure-dunand/AREA/issues/255) | Soha, Florent, Hilal | Lot 1 |
+| 4. Autres services : au moins 6, dont 3 en OAuth2, et 12 Actions et REActions | C12 à C16, H8, ME10 | [#223](https://github.com/eric-faure-dunand/AREA/issues/223) à [#228](https://github.com/eric-faure-dunand/AREA/issues/228), [#241](https://github.com/eric-faure-dunand/AREA/issues/241) | Eric, Ana | Lot 1 |
+| 5. Features sélectionnées | AN, AE, RT, SC-5 à SC-10, SB | [#266](https://github.com/eric-faure-dunand/AREA/issues/266) à [#269](https://github.com/eric-faure-dunand/AREA/issues/269) | Eric, Soha, Ana, Florent, Hilal | Moteur (AN, RT), C5 (SC-7) ; SYS-BACKUP peut commencer tout de suite |
+| 6. Déploiement en ligne | Hébergeur, domaine, HTTPS, secrets, déploiement automatique | [#276](https://github.com/eric-faure-dunand/AREA/issues/276) à [#279](https://github.com/eric-faure-dunand/AREA/issues/279) | À attribuer | CI commune |
+| 7. Accessibilité, documentation, défense | Audits, F1 à F20 | [#257](https://github.com/eric-faure-dunand/AREA/issues/257) à [#325](https://github.com/eric-faure-dunand/AREA/issues/325) | Plan du rendu final | Lots 1 à 6 |
+
+### 4.4 Charge restante par membre
+
+Points des tâches restantes, sans celles en relecture. Une tâche partagée est divisée entre ses responsables.
+
+| Membre | Prévu au MVP, non fini | Final | Total |
+|---|---:|---:|---:|
+| Hilal | 71,5 | 49 | 120,5 |
+| Ana | 71 | 46,5 | 117,5 |
+| Eric | 76 | 30,5 | 106,5 |
+| Soha | 50 | 53 | 103 |
+| Florent | 36,5 | 30 | 66,5 |
+| **Total** | **305** | **209** | **514** |
+
+La répartition n'est pas équitable : Florent a environ 36 points de moins que la moyenne (103), alors que le chemin critique repose sur Ana et Eric.
+
+### 4.5 À décider en sprint planning
+
+| Décision | Pourquoi |
+|---|---|
+| Obtenir la date du rendu final auprès du local manager ([#214](https://github.com/eric-faure-dunand/AREA/issues/214)) | Sans elle, les lots ne peuvent pas être datés |
+| Réduire le périmètre ou accepter l'écart | 514 points au rythme observé ne tiennent pas dans quelques semaines. Les seuils du sujet et les 10 points de features passent avant le reste |
+| Donner à Florent une partie du travail sans responsable ou du chemin critique | Écart de charge de la section 4.4. La CI commune est la candidate la plus simple : la CI du web existe déjà |
+| Attribuer la correction de l'OpenAPI et le déploiement en ligne | Aucun responsable aujourd'hui |
+| Garder un seul responsable pour C5 / CX-3 et C11 / CX-5 | Même travail prévu dans deux plans |

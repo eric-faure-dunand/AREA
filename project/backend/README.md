@@ -529,8 +529,8 @@ l'audience `area-api`. Les seuls autres claims sont l'identifiant du compte
 (`sub`), celui de la session (`sid`), l'émission (`iat`) et l'expiration
 (`exp`). La durée est bornée à 15 minutes et à l'échéance absolue de la
 session. `SessionAccessTokenService` fournit à U7 la signature et à U8 la
-validation du JWT. U8 devra également vérifier le statut en base avant
-d'autoriser un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
+validation du JWT. U8 vérifie aussi le statut en base avant d'autoriser
+un accès. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md)
 
 ### Connexion locale HTTP
 
@@ -549,7 +549,7 @@ succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
 contrat et la proposition de limitation des tentatives sont décrits
 dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).
 
-#### Vérification Docker des sessions (U6 et U7)
+#### Vérification Docker des sessions (U6 à U8)
 
 Depuis la racine du dépôt, avec Node.js, les dépendances web et Chromium
 installés, Docker Compose v2, OpenSSL et curl :
@@ -691,16 +691,49 @@ Résultats observés le 24/12/2026 et confirmés le 26/12/2026 sur la branche U7
   pour les identifiants, mots de passe, jetons, empreintes et clé de
   signature. Ce contrôle porte sur les requêtes de cette stack.
 
+### Protection des routes privées et profil (U8)
+
+Le garde global protège les routes par défaut. Les routes publiques
+portent `@Public()`. La déconnexion utilise `@SessionRevocation()` pour
+accepter les preuves prévues par U7, y compris un refresh courant seul.
+Pour les autres accès privés, le serveur vérifie le JWT et relit la
+session dans PostgreSQL à chaque requête. Le compte et la session doivent
+correspondre à `sub` et `sid`, sans révocation ni expiration.
+
+`GET /api/me` accepte `area_session` ou un Bearer, sans exiger `Origin`
+ni `X-Area-Client`. Le profil est directement `{ id, email, username,
+identities }` avec `Cache-Control: no-store`. Chaque identité expose
+uniquement `provider`. Un refresh seul ne permet pas de lire le profil.
+Une preuve absente ou invalide donne `401 UNAUTHENTICATED`, un mélange
+de transports `400 VALIDATION_ERROR` et une erreur technique
+`500 INTERNAL_ERROR`. Ces réponses figurent dans l'OpenAPI serveur.
+Les écarts du login, du refresh et de la déconnexion décrits plus haut
+restent à corriger lors de la régénération du contrat.
+
+#### Résultats Docker observés le 26/12/2026
+
+Le script `sh test/testLoginStack.sh` vérifie les deux routes privées
+implémentées, `GET /api/me` et `POST /api/auth/logout`. Sans preuve,
+les deux renvoient `401 UNAUTHENTICATED`. La requête de déconnexion
+web utilise l'origine autorisée pour isoler le contrôle des preuves.
+
+- Chromium recharge la page et retrouve le profil après un seul
+  `GET /api/me` à `200`. Le test retire ensuite uniquement
+  `area_session` et recharge la page. Le proxy HTTPS observe la
+  séquence réelle `GET /api/me` à `401`, `POST /api/auth/token` à
+  `200`, puis `GET /api/me` à `200`. Le client web déclenche lui-même
+  la rotation et affiche le profil. Chromium conserve les deux cookies
+  renouvelés, puis les supprime à la déconnexion.
+- Le Bearer mobile donne accès au même profil. Après déconnexion ou
+  rejeu du refresh, le JWT de la session révoquée reçoit immédiatement
+  `401 UNAUTHENTICATED` avant son expiration. Une autre session du
+  même compte reste utilisable dans les deux cas.
+- Les journaux de `db`, `server` et `client_web` ne contenaient aucun
+  des marqueurs fictifs recherchés, y compris le hash du mot de passe,
+  les identifiants de session, les jetons et leurs empreintes.
+
 #### Intégration restante
 
-- **U8** doit vérifier le JWT et l'état de sa session à chaque accès
-  privé. La révocation bloque déjà le refresh. Le refus immédiat d'un
-  JWT encore valide sur une route privée dépend de ce garde. Le test
-  déclenche directement la rotation, sans simuler un `401` d'une route
-  privée ni valider la relance automatique de la requête.
-- **`GET /api/me`** répondait encore `404`. Le client web interroge
-  cette route au chargement pour restaurer le profil. Le maintien de
-  l'état connecté après rechargement dépend de sa mise à disposition.
 - **M7** doit connecter les appels mobiles, stocker les deux jetons de
   façon sécurisée, remplacer la paire après rotation et la supprimer à
   la déconnexion. Le client API ajoute actuellement le Bearer si un

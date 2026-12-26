@@ -29,13 +29,23 @@ function httpsProxy(upstream, testDir, loginPath, loginBodies, exchanges) {
           headers: { ...request.headers, "x-forwarded-proto": "https" },
         },
         (reply) => {
-          if (request.method === "POST") {
-            exchanges.set(request.url, {
+          if (request.url === "/api/me" || request.method === "POST") {
+            const exchange = {
+              method: request.method,
+              path: request.url,
               origin: request.headers.origin,
               status: reply.statusCode,
               cache: reply.headers["cache-control"],
               cookies: reply.headers["set-cookie"],
-            });
+            };
+            if (request.url === "/api/auth/token") {
+              const chunks = [];
+              reply.on("data", (chunk) => chunks.push(chunk));
+              reply.on("end", () => {
+                exchange.body = Buffer.concat(chunks).toString("utf8");
+              });
+            }
+            exchanges.push(exchange);
           }
           response.writeHead(reply.statusCode, reply.headers);
           reply.pipe(response);
@@ -84,7 +94,7 @@ async function verifyBrowser({
   beforeRotation,
 }) {
   const loginBodies = [];
-  const exchanges = new Map();
+  const exchanges = [];
   const proxy = httpsProxy(
     upstream,
     testDir,
@@ -115,7 +125,7 @@ async function verifyBrowser({
     await expect(page.getByRole("alert")).toHaveText(
       "Identifiant ou mot de passe incorrect.",
     );
-    assert.equal(sessionCounts(), "0|0");
+    assert.equal(sessionCounts(), "1|1");
 
     await passwordInput.fill(credentials.password);
     const responsePromise = page.waitForResponse(
@@ -140,46 +150,72 @@ async function verifyBrowser({
       page.getByText("Connecté en tant que LoginDocker"),
     ).toBeVisible();
 
-    const initial = await sessionCookies(
-      context,
-      exchanges.get(loginPath).cookies,
-    );
-    const currentUser = await context.request.get(`${origin}/api/me`);
-    console.log(
-      `OBSERVÉ : GET /api/me après connexion répond ${currentUser.status()}.`,
-    );
-    assert.equal(sessionCounts(), "1|1");
+    const login = exchanges.findLast(({ path }) => path === loginPath);
+    const initial = await sessionCookies(context, login.cookies);
+    assert.equal(sessionCounts(), "2|2");
     console.log(
       "OK : vrai formulaire web, origine HTTPS, profil public et cookies sécurisés.",
     );
 
+    async function reloadProfile() {
+      exchanges.length = 0;
+      const profile = page.waitForResponse(
+        (reply) => reply.url() === origin + "/api/me" && reply.status() === 200,
+      );
+      await page.reload();
+      const reply = await profile;
+      assert.deepEqual(await reply.json(), publicUser);
+      assert.equal(await reply.headerValue("cache-control"), "no-store");
+      await expect(
+        page.getByText("Connecté en tant que LoginDocker"),
+      ).toBeVisible();
+      return exchanges.map(({ method, path, status }) => [
+        method,
+        path,
+        status,
+      ]);
+    }
+
+    assert.deepEqual(await reloadProfile(), [["GET", "/api/me", 200]]);
+    assert.equal(sessionCounts(), "2|2");
+    console.log("OK : profil restauré après rechargement sans rotation.");
+
     const verifyRotation = beforeRotation(initial);
-    // Sans garde U8, déclencher le POST depuis la page plutôt que simuler un 401.
-    const body = await page.evaluate(async () => {
-      const response = await fetch("/api/auth/token", {
-        method: "POST",
-        credentials: "same-origin",
-        signal: AbortSignal.timeout(10_000),
-      });
-      return response.json();
-    });
-    const refresh = exchanges.get("/api/auth/token");
-    assert.equal(refresh.status, 200);
+    // Supprimer uniquement le cookie d'accès pour laisser le client traiter le 401 réel.
+    await context.clearCookies({ name: "area_session" });
+    const remainingBeforeRefresh = await context.cookies();
+    assert.ok(
+      !remainingBeforeRefresh.some(({ name }) => name === "area_session"),
+    );
+    assert.ok(
+      remainingBeforeRefresh.some(
+        ({ name, value }) =>
+          name === "area_refresh" && value === initial.refreshToken,
+      ),
+    );
+    assert.deepEqual(await reloadProfile(), [
+      ["GET", "/api/me", 401],
+      ["POST", "/api/auth/token", 200],
+      ["GET", "/api/me", 200],
+    ]);
+    const refresh = exchanges[1];
+    assert.deepEqual(JSON.parse(refresh.body), { user: publicUser });
     assert.equal(refresh.origin, origin);
     assert.equal(refresh.cache, "no-store");
-    assert.deepEqual(body, { user: publicUser });
     const renewed = await sessionCookies(context, refresh.cookies);
     verifyRotation(renewed);
-    assert.equal(sessionCounts(), "1|2");
+    assert.equal(sessionCounts(), "2|3");
     console.log(
-      "OK : rotation HTTPS et remplacement des deux cookies dans Chromium.",
+      "OK : 401 sur /api/me, rotation automatique des cookies HTTPS et profil restauré.",
     );
 
     await page.getByRole("button", { name: "Se déconnecter" }).click();
     await expect(
       page.getByText("Connecté en tant que LoginDocker"),
     ).toHaveCount(0);
-    const logout = exchanges.get("/api/auth/logout");
+    const logout = exchanges.findLast(
+      ({ path }) => path === "/api/auth/logout",
+    );
     assert.equal(logout.status, 204);
     assert.equal(logout.origin, origin);
     assert.equal(logout.cache, "no-store");

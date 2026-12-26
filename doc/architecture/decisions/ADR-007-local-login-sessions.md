@@ -1,6 +1,6 @@
 # ADR-007 : Connexion locale et sessions AREA
 
-- Statut : Acceptée pour U6 et U7, vérification de U7 à l'intégration
+- Statut : Acceptée pour U6 et U7, intégration U8 vérifiée sur la stack locale
 - Date / Sprint : 23/12/2026, Sprint 2
 - Auteur(s) : Ana
 
@@ -227,6 +227,20 @@ transactions validées détermine le résultat.
   détecte le rejeu et révoque la session. Le successeur est alors
   inutilisable même si sa réponse arrive après le refus.
 
+### Protection des routes privées (U8)
+
+Le garde global exige une session active par défaut. Les routes publiques
+sont marquées `@Public()`. `@SessionRevocation()` délègue la vérification
+des preuves de déconnexion à U7. Le garde utilise la vérification stricte
+du JWT, puis contrôle `sub`, `sid`, la révocation et l'échéance de la
+session en base. `@CurrentSession()` transmet l'identité vérifiée au
+contrôleur. L'autorisation sur chaque ressource relève de son domaine.
+
+`GET /api/me` renvoie directement `CurrentUserDto` avec
+`Cache-Control: no-store`. Le cookie `area_session` ou le Bearer suffit,
+sans `Origin` ni en-tête de mode. Un refresh seul ne donne pas accès au
+profil. Les réponses `400`, `401` et `500` sont décrites dans l'OpenAPI.
+
 ### Compatibilité avec OIDC
 
 Séparer la preuve d'identité de l'émission de session AREA. U9 vérifie
@@ -266,13 +280,14 @@ web entre onglets ou gérer la perte de session.
 - Web : préserver la réponse `{ user }` et le transport même origine.
   Le client génère ses types depuis l'OpenAPI serveur et partage le
   rafraîchissement en cours dans un même onglet. La coordination entre
-  onglets et la vérification du contrôle CSRF restent à traiter.
+  onglets reste à traiter.
 - Mobile : M7 devra transmettre l'en-tête de mode, lire `tokens`, les
   placer en stockage sécurisé et gérer la rotation. Le support Bearer
   existe déjà dans le client API. Coordonner ce raccordement avec Hilal.
 
-U8 devra étendre le contrôle d'origine aux autres mutations authentifiées
-par cookie et évaluer la nécessité d'un jeton CSRF complémentaire.
+Le garde contrôle l'origine des mutations privées utilisant les cookies.
+Les tests vérifient le refus d'un en-tête mobile forgé. La nécessité
+d'un jeton CSRF complémentaire reste à évaluer.
 Le nettoyage des empreintes reste à définir. Le générateur OpenAPI
 backend annoncé par le dépôt n'est pas disponible dans cette branche.
 L'OpenAPI et les types générés sont conservés dans ce lot.
@@ -299,7 +314,13 @@ Les 24 et 26/12/2026, `sh test/testLoginStack.sh` a vérifié la rotation et
 la révocation U7 sur PostgreSQL 16 avec les images Docker du serveur et
 du web. Chromium a renouvelé puis supprimé les deux cookies HTTPS. Le
 test HTTP mobile a confirmé le refus du rejeu et la révocation avec un
-JWT expiré accompagné du refresh courant. Le contrôle du JWT révoqué
-sur les routes privées relève de U8. Les limites de la restauration
-du profil et du client mobile sont détaillées dans le
-[README backend](../../../project/backend/README.md#intégration-du-cycle-des-sessions-u7-lot-6).
+JWT expiré accompagné du refresh courant.
+
+Le 26/12/2026, la même stack a confirmé le refus sans preuve des deux
+routes privées implémentées, `GET /api/me` et `POST /api/auth/logout`.
+Après rechargement, Chromium a restauré le profil. Après retrait du
+cookie d'accès, le client web a reçu `401` sur `/api/me`, renouvelé
+les cookies via `/api/auth/token` et relancé `/api/me` avec succès.
+Le Bearer mobile a permis de lire le profil. Le JWT encore valide a
+été refusé après déconnexion ou rejeu, tandis qu'une autre session du
+compte restait active. [Résultats et limites](../../../project/backend/README.md#protection-des-routes-privées-et-profil-u8)

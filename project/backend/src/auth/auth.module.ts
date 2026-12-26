@@ -10,6 +10,7 @@ import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { CurrentUserService } from "./currentUser.service";
+import { MeController } from "./me.controller";
 import { PasswordModule } from "./password/password.module";
 import { SessionService } from "./session/session.service";
 import { SessionGuard } from "./session/session.guard";
@@ -20,7 +21,7 @@ import { SessionHttpService } from "./sessionHttp.service";
 /** Fournit la logique métier des comptes et de l'authentification. */
 @Module({
   imports: [ConfigModule, DatabaseModule, PasswordModule, MailModule],
-  controllers: [AuthController],
+  controllers: [AuthController, MeController],
   providers: [
     AuthService,
     SessionHttpService,

@@ -905,6 +905,111 @@ describe("Comptes locaux sur PostgreSQL", () => {
       });
     });
 
+    describe("GET /api/me", () => {
+      const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
+
+      function me() {
+        return request(app.getHttpServer()).get("/api/me");
+      }
+
+      it("refuse les preuves absentes, invalides ou expirées avant de charger le profil", async (context) => {
+        const { sessionId, userId, refreshToken } =
+          await openSession("me-invalid");
+        const expired = await expiredJwt(sessionId, userId);
+        const load = context.mock.method(
+          moduleRef.get(CurrentUserService),
+          "load",
+        );
+        await me().expect(401).expect(denied);
+        await me()
+          .set("Cookie", `area_refresh=${refreshToken}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", "Bearer invalide")
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Cookie", `area_session=${expired}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${expired}`)
+          .expect(401)
+          .expect(denied);
+        assert.equal(load.mock.callCount(), 0);
+      });
+
+      it("retourne uniquement le profil du compte authentifié pour chaque transport", async () => {
+        const web = await openSession("me-web");
+        const mobile = await openSession("me-mobile");
+        await database.db
+          .update(users)
+          .set({ locale: "fr", passwordHash: await passwords.hash(PASSWORD) })
+          .where(eq(users.id, web.userId));
+        await database.db.insert(externalIdentities).values({
+          userId: web.userId,
+          provider: "google",
+          sub: "subject-me-prive",
+        });
+        const cookie = `area_session=${web.accessToken}`;
+        const bearer = `Bearer ${mobile.accessToken}`;
+        await me()
+          .set("Cookie", cookie)
+          .query({ userId: mobile.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect({
+            id: web.userId,
+            email: "me-web@example.test",
+            username: "me-web",
+            identities: [{ provider: "google" }],
+          });
+        await me()
+          .set("Authorization", bearer)
+          .query({ userId: web.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect({
+            id: mobile.userId,
+            email: "me-mobile@example.test",
+            username: "me-mobile",
+            identities: [],
+          });
+        await me()
+          .set("Cookie", cookie)
+          .set("Authorization", bearer)
+          .expect(400)
+          .expect({ code: "VALIDATION_ERROR", message: "Invalid request" });
+      });
+
+      it("refuse immédiatement le JWT après déconnexion sans affecter l'autre session", async () => {
+        const first = await openSession("me-revoked");
+        const other = await sessionService.issue(first.userId);
+        const cookie = `area_session=${first.accessToken}`;
+        await me().set("Cookie", cookie).expect(200);
+        await request(app.getHttpServer())
+          .post("/api/auth/logout")
+          .set("Origin", "https://web.example.test")
+          .set("Cookie", cookie)
+          .expect(204);
+        await me().set("Cookie", cookie).expect(401).expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${first.accessToken}`)
+          .expect(401)
+          .expect(denied);
+        await me()
+          .set("Authorization", `Bearer ${other.accessToken}`)
+          .expect(200)
+          .expect({
+            id: first.userId,
+            email: "me-revoked@example.test",
+            username: "me-revoked",
+            identities: [],
+          });
+      });
+    });
+
     describe("POST /api/auth/logout", () => {
       const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
 

@@ -255,8 +255,7 @@ web entre onglets ou gérer la perte de session.
   `ACCOUNT_NOT_CONFIRMED` pour ce statut.
 - `/api/auth/token` : rendre le corps facultatif au niveau de la route,
   préciser la condition par transport et documenter les deux réponses
-  `200` et les cookies. Le contrat factice web annonce `204`, mais le
-  client accepte tout succès HTTP.
+  `200` et les cookies. Le client web accepte tout succès HTTP.
 - `/api/auth/logout` : ajouter la preuve de rafraîchissement aux options
   actuelles `sessionCookie` et `bearer`, préciser le cas du JWT expiré,
   la cohérence des preuves et l'effacement des cookies. Décrire l'en-tête
@@ -265,8 +264,9 @@ web entre onglets ou gérer la perte de session.
   des transports mixtes. Les clients doivent mutualiser les rotations
   simultanées, y compris entre onglets pour le web.
 - Web : préserver la réponse `{ user }` et le transport même origine.
-  Aligner le client sur le mécanisme CSRF retenu et régénérer les types
-  depuis le contrat serveur en coordination avec Florent.
+  Le client génère ses types depuis l'OpenAPI serveur et partage le
+  rafraîchissement en cours dans un même onglet. La coordination entre
+  onglets et la vérification du contrôle CSRF restent à traiter.
 - Mobile : M7 devra transmettre l'en-tête de mode, lire `tokens`, les
   placer en stockage sécurisé et gérer la rotation. Le support Bearer
   existe déjà dans le client API. Coordonner ce raccordement avec Hilal.

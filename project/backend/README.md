@@ -130,8 +130,8 @@ du catalogue applicatif.
 `ck_service_connections_connected_credentials` exige au moins une des trois
 valeurs de credential non nulle et non vide pour `connected`.
 `reconnect_required` est possible sans credential. Cette vérification porte
-sur la cohérence de la ligne. Le format chiffré et la possibilité d’utiliser
-le credential sont du ressort de l’appelant et de C8.
+sur la cohérence de la ligne. Le format chiffré et le refus d’une valeur
+altérée relèvent de C8 (section suivante).
 
 #### Interface de remplacement
 
@@ -152,8 +152,8 @@ class ExampleConnector {
     return this.connections.replace({
       userId: "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c",
       serviceId: "discord",
-      encryptedCredentials: {
-        webhookUrlEncrypted: "chiffre-factice-pour-la-documentation",
+      credentials: {
+        webhookUrl: "https://discord.example.test/api/webhooks/factice",
       },
       scopes: ["webhook.incoming"],
       status: "connected",
@@ -170,7 +170,9 @@ export class ExampleConnectorModule {}
 ```
 
 Le compte fictif devrait exister en base pour exécuter cet exemple.
-L’appelant fournit les credentials déjà chiffrés. Le résultat contient
+L’appelant fournit les credentials en clair : `replace()` les chiffre avant
+l’écriture et aucune autre partie du serveur ne manipule la forme chiffrée.
+Une valeur vide ou absente est enregistrée à `NULL`. Le résultat contient
 uniquement `id`. Une erreur de persistance renvoie `INTERNAL_ERROR` sans
 exposer les valeurs ni les détails PostgreSQL.
 
@@ -180,6 +182,45 @@ l’ensemble des credentials et métadonnées. Tout credential optionnel omis,
 ainsi que `expiresAt` ou `account` omis, devient `NULL`. L’appelant fournit
 les portées et le statut à chaque écriture. Les choix et les responsabilités
 sont détaillés dans [l’architecture](../../doc/architecture/ARCHITECTURE.md#persistance-des-connexions-déléguées).
+
+#### Chiffrement des credentials (C8)
+
+`ServiceConnectionsService` est le seul accès à `service_connections`. Il
+chiffre dans `replace()` et déchiffre dans `find(userId, serviceId)`, qui
+renvoie `null` sans connexion, sinon le statut et les credentials en clair.
+Le chiffrement est décrit dans
+[ADR-006](../../doc/architecture/decisions/ADR-006-chiffrement-des-jetons.md)
+et implémenté dans [src/credentialEncryption](src/credentialEncryption).
+
+| Variable                      | Rôle                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TOKEN_ENCRYPTION_KEYS`       | Liste `identifiant:clé` séparée par des virgules. Chaque clé fait 32 octets aléatoires en base64url canonique sans padding (43 caractères). |
+| `TOKEN_ENCRYPTION_ACTIVE_KEY` | Identifiant de la clé qui chiffre les nouvelles valeurs. Les autres clés de la liste servent seulement à relire les valeurs déjà chiffrées. |
+
+Les deux variables sont fournies hors du dépôt, comme `SESSION_SIGNING_KEY`.
+Sans clé valide, toute écriture ou lecture de credential renvoie
+`INTERNAL_ERROR` sans toucher à la base. Pour générer une clé :
+
+```sh
+node -e 'process.stdout.write("k1:" + require("node:crypto").randomBytes(32).toString("base64url"))'
+```
+
+Chaque valeur est stockée sous la forme
+`v1:<identifiant de clé>:<nonce>:<chiffré>:<tag>`. Les données associées lient
+le chiffré à son compte, à son service et à sa colonne : une valeur recopiée
+vers une autre ligne ou une autre colonne est refusée. Si une valeur ne se
+déchiffre pas, `find()` passe la connexion à `reconnect_required` et lève
+`CredentialDecryptionError`, sans valeur ni chiffré dans le message.
+
+Pour changer de clé, ajouter la nouvelle en tête de `TOKEN_ENCRYPTION_KEYS`,
+la déclarer dans `TOKEN_ENCRYPTION_ACTIVE_KEY` et garder l’ancienne tant que
+des valeurs l’utilisent. Le rechiffrement des anciennes valeurs est la tâche
+SC-5.
+
+Sur PostgreSQL 16, les tests de `serviceConnections.integration.ts` vérifient
+qu’aucun credential n’apparaît en clair dans `SELECT * FROM
+service_connections` et qu’un octet modifié en base est refusé, avec passage
+à `reconnect_required`.
 
 #### Vérifications C4
 
@@ -558,10 +599,9 @@ du backend. La branche distante `openapi` a été supprimée. Avec l'équipe,
 retrouver ou rétablir d'abord le générateur et sa source serveur, puis
 déclarer les deux codes `403` et les réponses web et mobile avant de
 régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
-puis `npm run api:check` depuis `project/mobile`. Le web génère encore
-ses types depuis `mock/openapi.yaml`. Sa bascule vers le contrat du
-serveur doit être coordonnée avec Florent. Ce lot ne modifie aucun
-de ces fichiers générés.
+puis `npm run api:check` depuis `project/mobile`. Le web génère aussi
+ses types depuis ce contrat et le vérifie en CI (`npm run api:check`
+depuis `project/web`). Ce lot ne modifie aucun de ces fichiers générés.
 
 ### Rafraîchissement de session (U7)
 
@@ -593,8 +633,8 @@ Le fichier généré `openapi.yaml` impose encore un corps pour les deux
 transports, rend `refreshToken` facultatif et omet le refus d'origine.
 Lors de la régénération, rendre le corps facultatif pour le web, exiger
 `refreshToken` pour le mobile, préciser les deux réponses `200` et les
-cookies, puis ajouter le `403`. Le contrat factice web indique encore
-`204` et le client accepte tout succès HTTP.
+cookies, puis ajouter le `403`. Le contrat serveur décrit une réponse
+`200` et le client web accepte tout succès HTTP.
 [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)
 
 ### Déconnexion (U7)
@@ -666,10 +706,9 @@ Résultats observés le 24/12/2026 et confirmés le 26/12/2026 sur la branche U7
   la déconnexion. Le client API ajoute actuellement le Bearer si un
   jeton est disponible. Il faut l'omettre pour `/token`. Le test HTTP
   ne valide pas l'APK, le stockage Android ni la reprise après redémarrage.
-- **Concurrence** : sur la branche U7, le client web lance un
-  rafraîchissement par réponse `401` hors authentification. La PR #337
-  propose de partager la requête en cours dans un même onglet. La
-  coordination entre onglets et la mutualisation côté mobile restent
-  à intégrer. Deux demandes avec le même refresh peuvent révoquer la
-  session même si la première a réussi. Après `401 SESSION_EXPIRED`,
-  revenir à la connexion sans rejouer l'ancien jeton.
+- **Concurrence** : le client web partage désormais le rafraîchissement
+  en cours entre les requêtes d'un même onglet qui reçoivent un `401`
+  hors authentification. La coordination entre onglets et la mutualisation
+  côté mobile restent à intégrer. Deux demandes avec le même refresh
+  peuvent révoquer la session même si la première a réussi. Après
+  `401 SESSION_EXPIRED`, revenir à la connexion sans rejouer l'ancien jeton.

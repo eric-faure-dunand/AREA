@@ -3,7 +3,7 @@ import type { components } from "./schema";
 export const NETWORK_ERROR = "NETWORK";
 export const UNKNOWN_ERROR = "UNKNOWN";
 
-export type ErrorDetail = components["schemas"]["ErrorDetail"];
+export type ErrorDetail = components["schemas"]["ErrorDetailDto"];
 
 export interface ApiFailure {
   ok: false;

@@ -1,31 +1,50 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { serviceConnections } from "../../db/schema";
+import {
+  CredentialDecryptionError,
+  CredentialEncryptionService,
+} from "../credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../database/database.service";
 
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
+
+const CREDENTIAL_COLUMNS = {
+  accessToken: "accessTokenEncrypted",
+  refreshToken: "refreshTokenEncrypted",
+  webhookUrl: "webhookUrlEncrypted",
+} as const;
+
+type CredentialField = keyof typeof CREDENTIAL_COLUMNS;
+
+export type ServiceCredentials = Record<CredentialField, string | null>;
+
+type ConnectionStatus = (typeof serviceConnections.$inferSelect)["status"];
 
 type ReplaceServiceConnectionInput = Pick<
   typeof serviceConnections.$inferInsert,
   "userId" | "serviceId" | "scopes" | "expiresAt" | "status" | "account"
 > & {
-  encryptedCredentials: Pick<
-    typeof serviceConnections.$inferInsert,
-    "accessTokenEncrypted" | "refreshTokenEncrypted" | "webhookUrlEncrypted"
-  >;
+  credentials: Partial<ServiceCredentials>;
 };
+
+export interface StoredServiceConnection {
+  status: ConnectionStatus;
+  credentials: ServiceCredentials;
+}
 
 @Injectable()
 export class ServiceConnectionsService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly credentialEncryption: CredentialEncryptionService,
+  ) {}
 
-  /** Reçoit les credentials déjà chiffrés et remplace l'autorisation complète. */
   async replace(input: ReplaceServiceConnectionInput): Promise<{ id: string }> {
-    const { userId, serviceId, encryptedCredentials, scopes, status } = input;
+    const { userId, serviceId, credentials, scopes, status } = input;
+    const encrypted = this.encryptCredentials(userId, serviceId, credentials);
     const replacement = {
-      accessTokenEncrypted: encryptedCredentials.accessTokenEncrypted ?? null,
-      refreshTokenEncrypted: encryptedCredentials.refreshTokenEncrypted ?? null,
-      webhookUrlEncrypted: encryptedCredentials.webhookUrlEncrypted ?? null,
+      ...encrypted,
       expiresAt: input.expiresAt ?? null,
       account: input.account ?? null,
       scopes,
@@ -46,5 +65,107 @@ export class ServiceConnectionsService {
       // Une erreur Drizzle peut contenir les valeurs de la requête.
       throw new InternalServerErrorException(INTERNAL_ERROR);
     }
+  }
+
+  async find(
+    userId: string,
+    serviceId: string,
+  ): Promise<StoredServiceConnection | null> {
+    const row = await this.selectConnection(userId, serviceId);
+    if (row === undefined) {
+      return null;
+    }
+    try {
+      return {
+        status: row.status,
+        credentials: this.decryptCredentials(userId, serviceId, row),
+      };
+    } catch (error) {
+      if (error instanceof CredentialDecryptionError) {
+        await this.markReconnectRequired(userId, serviceId);
+      }
+      throw error;
+    }
+  }
+
+  private encryptCredentials(
+    userId: string,
+    serviceId: string,
+    credentials: Partial<ServiceCredentials>,
+  ): Record<(typeof CREDENTIAL_COLUMNS)[CredentialField], string | null> {
+    const encrypt = (field: CredentialField): string | null => {
+      const value = credentials[field];
+      return value
+        ? this.credentialEncryption.encrypt(value, { userId, serviceId, field })
+        : null;
+    };
+    return {
+      accessTokenEncrypted: encrypt("accessToken"),
+      refreshTokenEncrypted: encrypt("refreshToken"),
+      webhookUrlEncrypted: encrypt("webhookUrl"),
+    };
+  }
+
+  private decryptCredentials(
+    userId: string,
+    serviceId: string,
+    row: Record<(typeof CREDENTIAL_COLUMNS)[CredentialField], string | null>,
+  ): ServiceCredentials {
+    const decrypt = (field: CredentialField): string | null => {
+      const stored = row[CREDENTIAL_COLUMNS[field]];
+      return stored === null
+        ? null
+        : this.credentialEncryption.decrypt(stored, {
+            userId,
+            serviceId,
+            field,
+          });
+    };
+    return {
+      accessToken: decrypt("accessToken"),
+      refreshToken: decrypt("refreshToken"),
+      webhookUrl: decrypt("webhookUrl"),
+    };
+  }
+
+  private async selectConnection(userId: string, serviceId: string) {
+    try {
+      const rows = await this.databaseService.db
+        .select({
+          status: serviceConnections.status,
+          accessTokenEncrypted: serviceConnections.accessTokenEncrypted,
+          refreshTokenEncrypted: serviceConnections.refreshTokenEncrypted,
+          webhookUrlEncrypted: serviceConnections.webhookUrlEncrypted,
+        })
+        .from(serviceConnections)
+        .where(this.connectionOf(userId, serviceId));
+      return rows.at(0);
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+  }
+
+  private async markReconnectRequired(
+    userId: string,
+    serviceId: string,
+  ): Promise<void> {
+    try {
+      await this.databaseService.db
+        .update(serviceConnections)
+        .set({
+          status: "reconnect_required",
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(this.connectionOf(userId, serviceId));
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+  }
+
+  private connectionOf(userId: string, serviceId: string) {
+    return and(
+      eq(serviceConnections.userId, userId),
+      eq(serviceConnections.serviceId, serviceId),
+    );
   }
 }

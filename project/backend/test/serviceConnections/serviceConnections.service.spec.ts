@@ -1,23 +1,41 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { describe, it, mock } from "node:test";
 import { InternalServerErrorException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { DrizzleQueryError, SQL } from "drizzle-orm";
 import { serviceConnections } from "../../db/schema";
+import {
+  CredentialDecryptionError,
+  CredentialEncryptionService,
+} from "../../src/credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsModule } from "../../src/serviceConnections/serviceConnections.module";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
 
 type ReplaceInput = Parameters<ServiceConnectionsService["replace"]>[0];
+type StoredRow = Pick<
+  typeof serviceConnections.$inferSelect,
+  | "status"
+  | "accessTokenEncrypted"
+  | "refreshTokenEncrypted"
+  | "webhookUrlEncrypted"
+>;
 
+const WEBHOOK = "https://discord.example.test/api/webhooks/1/jeton-factice";
 const INPUT = {
   userId: "c0a8012e-7f3b-4c1e-9d2a-5b6e7f8a9b0c",
   serviceId: "discord",
-  encryptedCredentials: { webhookUrlEncrypted: "chiffre-factice" },
+  credentials: { webhookUrl: WEBHOOK },
   scopes: ["webhook.incoming"],
   status: "connected",
 } satisfies ReplaceInput;
+const CONFIG = new ConfigService({
+  TOKEN_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64url")}`,
+  TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
+});
 
 async function setup() {
   const returning = mock.fn<(projection: unknown) => Promise<{ id: string }[]>>(
@@ -36,11 +54,26 @@ async function setup() {
   const insert = mock.fn<
     (table: typeof serviceConnections) => { values: typeof values }
   >(() => ({ values }));
+  const selectWhere = mock.fn<(condition: unknown) => Promise<StoredRow[]>>(
+    () => Promise.resolve([]),
+  );
+  const select = mock.fn(() => ({
+    from: () => ({ where: selectWhere }),
+  }));
+  const updateWhere = mock.fn<(condition: unknown) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  const set = mock.fn<(values: unknown) => { where: typeof updateWhere }>(
+    () => ({ where: updateWhere }),
+  );
+  const update = mock.fn(() => ({ set }));
   const moduleRef = await Test.createTestingModule({
     imports: [ServiceConnectionsModule],
   })
     .overrideProvider(DatabaseService)
-    .useValue({ db: { insert } })
+    .useValue({ db: { insert, select, update } })
+    .overrideProvider(ConfigService)
+    .useValue(CONFIG)
     .compile();
   return {
     moduleRef,
@@ -48,15 +81,19 @@ async function setup() {
     values,
     onConflictDoUpdate,
     returning,
+    selectWhere,
+    set,
     service: moduleRef.get(ServiceConnectionsService),
+    encryption: moduleRef.get(CredentialEncryptionService),
   };
 }
 
 describe("ServiceConnectionsService.replace", () => {
-  it("insère ou remplace toutes les valeurs en une écriture et ne retourne que l'identifiant", async (context) => {
+  it("chiffre les credentials et remplace toutes les valeurs en une écriture", async (context) => {
     const {
       moduleRef,
       service,
+      encryption,
       insert,
       values,
       onConflictDoUpdate,
@@ -65,18 +102,31 @@ describe("ServiceConnectionsService.replace", () => {
     context.after(() => moduleRef.close());
 
     assert.deepEqual(await service.replace(INPUT), { id: "uuid-factice" });
+    assert.equal(insert.mock.callCount(), 1);
+    assert.equal(insert.mock.calls[0].arguments[0], serviceConnections);
+    const row = values.mock.calls[0].arguments[0];
+    const { webhookUrlEncrypted } = row;
+    assert.ok(typeof webhookUrlEncrypted === "string");
+    assert.match(webhookUrlEncrypted, /^v1:k1:/);
+    assert.equal(JSON.stringify(row).includes(WEBHOOK), false);
+    assert.equal(
+      encryption.decrypt(webhookUrlEncrypted, {
+        userId: INPUT.userId,
+        serviceId: INPUT.serviceId,
+        field: "webhookUrl",
+      }),
+      WEBHOOK,
+    );
     const replacement = {
       accessTokenEncrypted: null,
       refreshTokenEncrypted: null,
-      webhookUrlEncrypted: INPUT.encryptedCredentials.webhookUrlEncrypted,
+      webhookUrlEncrypted,
       expiresAt: null,
       account: null,
       scopes: INPUT.scopes,
       status: INPUT.status,
     };
-    assert.equal(insert.mock.callCount(), 1);
-    assert.equal(insert.mock.calls[0].arguments[0], serviceConnections);
-    assert.deepEqual(values.mock.calls[0].arguments[0], {
+    assert.deepEqual(row, {
       userId: INPUT.userId,
       serviceId: INPUT.serviceId,
       ...replacement,
@@ -97,16 +147,30 @@ describe("ServiceConnectionsService.replace", () => {
     );
   });
 
+  it("n'écrit rien pour un credential vide", async (context) => {
+    const { moduleRef, service, values } = await setup();
+    context.after(() => moduleRef.close());
+
+    await service.replace({
+      ...INPUT,
+      credentials: { accessToken: "", refreshToken: null },
+      status: "reconnect_required",
+    });
+    const row = values.mock.calls[0].arguments[0];
+    assert.equal(row.accessTokenEncrypted, null);
+    assert.equal(row.refreshTokenEncrypted, null);
+    assert.equal(row.webhookUrlEncrypted, null);
+  });
+
   it("expurge la requête et les credentials d'une erreur de persistance", async (context) => {
     const { moduleRef, service, returning } = await setup();
     context.after(() => moduleRef.close());
-    const credential = INPUT.encryptedCredentials.webhookUrlEncrypted;
     returning.mock.mockImplementationOnce(() =>
       Promise.reject(
         new DrizzleQueryError(
           "INSERT INTO service_connections ...",
-          [credential],
-          new Error(credential),
+          [WEBHOOK],
+          new Error(WEBHOOK),
         ),
       ),
     );
@@ -118,8 +182,102 @@ describe("ServiceConnectionsService.replace", () => {
         message: "Internal error",
       });
       assert.equal(error.cause, undefined);
-      assert.equal(String(error).includes(credential), false);
+      assert.equal(String(error).includes(WEBHOOK), false);
       return true;
     });
+  });
+
+  it("ne touche pas à la base si la clé de chiffrement manque", async (context) => {
+    const { moduleRef, insert } = await setup();
+    context.after(() => moduleRef.close());
+    const missingKey = new ServiceConnectionsService(
+      moduleRef.get(DatabaseService),
+      new CredentialEncryptionService(new ConfigService({})),
+    );
+
+    await assert.rejects(
+      missingKey.replace(INPUT),
+      InternalServerErrorException,
+    );
+    assert.equal(insert.mock.callCount(), 0);
+  });
+});
+
+describe("ServiceConnectionsService.find", () => {
+  function storedRow(encryption: CredentialEncryptionService): StoredRow {
+    return {
+      status: "connected",
+      accessTokenEncrypted: null,
+      refreshTokenEncrypted: null,
+      webhookUrlEncrypted: encryption.encrypt(WEBHOOK, {
+        userId: INPUT.userId,
+        serviceId: INPUT.serviceId,
+        field: "webhookUrl",
+      }),
+    };
+  }
+
+  it("renvoie null sans connexion", async (context) => {
+    const { moduleRef, service } = await setup();
+    context.after(() => moduleRef.close());
+
+    assert.equal(await service.find(INPUT.userId, INPUT.serviceId), null);
+  });
+
+  it("déchiffre les credentials stockés", async (context) => {
+    const { moduleRef, service, encryption, selectWhere } = await setup();
+    context.after(() => moduleRef.close());
+    const row = storedRow(encryption);
+    selectWhere.mock.mockImplementationOnce(() => Promise.resolve([row]));
+
+    assert.deepEqual(await service.find(INPUT.userId, INPUT.serviceId), {
+      status: "connected",
+      credentials: {
+        accessToken: null,
+        refreshToken: null,
+        webhookUrl: WEBHOOK,
+      },
+    });
+  });
+
+  it("refuse un credential altéré et demande une reconnexion", async (context) => {
+    const { moduleRef, service, encryption, selectWhere, set } = await setup();
+    context.after(() => moduleRef.close());
+    const row = storedRow(encryption);
+    const parts = (row.webhookUrlEncrypted ?? "").split(":");
+    const ciphertext = Buffer.from(parts[3], "base64url");
+    ciphertext[0] ^= 1;
+    parts[3] = ciphertext.toString("base64url");
+    selectWhere.mock.mockImplementationOnce(() =>
+      Promise.resolve([{ ...row, webhookUrlEncrypted: parts.join(":") }]),
+    );
+
+    await assert.rejects(
+      service.find(INPUT.userId, INPUT.serviceId),
+      (error: unknown) => {
+        assert.ok(error instanceof CredentialDecryptionError);
+        assert.equal(String(error).includes(WEBHOOK), false);
+        return true;
+      },
+    );
+    assert.equal(set.mock.callCount(), 1);
+    const [values] = set.mock.calls[0].arguments;
+    assert.ok(typeof values === "object" && values !== null);
+    assert.ok("status" in values && "updatedAt" in values);
+    assert.equal(values.status, "reconnect_required");
+    assert.ok(values.updatedAt instanceof SQL);
+  });
+
+  it("refuse un chiffré recopié depuis un autre utilisateur", async (context) => {
+    const { moduleRef, service, encryption, selectWhere, set } = await setup();
+    context.after(() => moduleRef.close());
+    const row = storedRow(encryption);
+    selectWhere.mock.mockImplementationOnce(() => Promise.resolve([row]));
+
+    await assert.rejects(
+      service.find("00000000-0000-0000-0000-000000000000", INPUT.serviceId),
+      CredentialDecryptionError,
+    );
+    assert.equal(set.mock.callCount(), 1);
   });
 });

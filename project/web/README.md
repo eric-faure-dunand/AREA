@@ -10,31 +10,44 @@ Node.js 22 et npm. Docker pour le conteneur.
 
 Depuis `project/web` :
 
-| Commande                   | Rôle                                                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `npm ci`                   | Installer les dépendances                                                                                       |
-| `npm run mock`             | Lancer le serveur factice sur le port 4010, généré depuis `mock/openapi.yaml`                                   |
-| `npm run dev`              | Lancer le client sur http://localhost:5173 ; `/api` et `/about.json` sont relayés vers le serveur factice       |
-| `npm run lint`             | ESLint, selon [CODING_STANDARDS.md](../../doc/quality/CODING_STANDARDS.md) ; aucun avertissement accepté        |
-| `npm run format:check`     | Vérifier le formatage Prettier (`npm run format` pour corriger)                                                 |
-| `npm run typecheck`        | Vérifier les types de tout le projet                                                                            |
-| `npm test`                 | Tests unitaires (Vitest + Testing Library)                                                                      |
-| `npm run test:e2e`         | Tests fonctionnels Playwright avec axe ; lancent eux-mêmes le serveur factice et le client                      |
-| `npm run build`            | Construire le site statique dans `dist/`                                                                        |
-| `npm run api:generate`     | Régénérer `src/api/schema.d.ts` depuis le contrat                                                               |
-| `sh test/testContainer.sh` | Construire l'image et vérifier le conteneur (CSP, routes, relais de `/api`, utilisateur non-root, arrêt propre) |
+| Commande                   | Rôle                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm ci`                   | Installer les dépendances                                                                                                            |
+| `npm run mock`             | Lancer le serveur factice sur le port 4010, qui répond d’après le contrat du serveur                                                 |
+| `npm run dev`              | Lancer le client sur http://localhost:5173 ; `/api` et `/about.json` sont relayés vers `API_UPSTREAM`, par défaut le serveur factice |
+| `npm run lint`             | ESLint, selon [CODING_STANDARDS.md](../../doc/quality/CODING_STANDARDS.md) ; aucun avertissement accepté                             |
+| `npm run format:check`     | Vérifier le formatage Prettier (`npm run format` pour corriger)                                                                      |
+| `npm run typecheck`        | Vérifier les types de tout le projet                                                                                                 |
+| `npm test`                 | Tests unitaires (Vitest + Testing Library)                                                                                           |
+| `npm run test:e2e`         | Tests fonctionnels Playwright avec axe ; lancent eux-mêmes le serveur factice et le client                                           |
+| `npm run build`            | Construire le site statique dans `dist/`                                                                                             |
+| `npm run api:generate`     | Régénérer `src/api/schema.d.ts` depuis le contrat du serveur                                                                         |
+| `npm run api:check`        | Vérifier que `src/api/schema.d.ts` correspond au contrat du serveur                                                                  |
+| `sh test/testContainer.sh` | Construire l'image et vérifier le conteneur (CSP, routes, relais de `/api`, utilisateur non-root, arrêt propre)                      |
 
 Avant les tests fonctionnels, installer le navigateur une fois : `npx playwright install chromium`.
 
 ## Contrat de l'API
 
-Le serveur ne publie pas encore sa description OpenAPI. `mock/openapi.yaml` reprend les routes de compte de [WEB_API_NEEDS.md](../../doc/Frontend/WEB_API_NEEDS.md) et sert à générer les types et le serveur factice. Quand l'OpenAPI du serveur existe :
+Les types et le serveur factice viennent du contrat du serveur, [project/backend/openapi.yaml](../backend/openapi.yaml). Quand il change :
 
-1. remplacer la source dans le script `api:generate` par le fichier du serveur ;
-2. lancer `npm run api:generate` ;
-3. corriger les erreurs de compilation signalées par `npm run typecheck`.
+1. lancer `npm run api:generate` ;
+2. corriger les erreurs signalées par `npm run typecheck` ;
+3. commiter `src/api/schema.d.ts` avec la correction.
 
-`src/api/schema.d.ts` est généré : il n'est jamais modifié à la main (ARCH-31).
+La CI du web se lance aussi quand le contrat change : `npm run api:check` échoue si les types commités ne lui correspondent plus. `src/api/schema.d.ts` est généré, il n'est jamais modifié à la main (ARCH-31).
+
+## Utiliser le vrai serveur
+
+Lancer le serveur, PostgreSQL et Mailpit ([README du serveur](../backend/README.md#mailpit-avec-le-serveur-de-la-stack)), avec une `SESSION_SIGNING_KEY` dans le fichier d'environnement, puis :
+
+```bash
+API_UPSTREAM=http://127.0.0.1:8080 npm run dev -- --host 127.0.0.1 --port 8081 --strictPort
+```
+
+L'adresse du client doit être exactement `WEB_ORIGIN` (`http://127.0.0.1:8081` dans `docker-compose.mailpit.yml`), sinon la connexion est refusée avec `CSRF_ORIGIN_DENIED`.
+
+Vérifié le 26/12/2026 sur le serveur de `dev` : inscription, adresse et nom déjà pris, compte non confirmé, lien reçu dans Mailpit, confirmation, lien rejoué refusé, mauvais mot de passe, connexion. Les routes `GET /api/me`, `POST /api/auth/token`, `POST /api/auth/logout` et `GET /api/auth/providers` répondent encore `404` : la session n'est pas restaurée après un rechargement, la déconnexion ne révoque rien côté serveur et aucun fournisseur n'est proposé.
 
 ## Conteneur
 
@@ -43,7 +56,7 @@ docker build -t area-web .
 docker run -p 8080:8080 -e API_UPSTREAM=http://server:3000 area-web
 ```
 
-nginx sert le build sur le port 8080, sans droits root, avec une CSP stricte, et relaie `/api/` et `/about.json` vers `API_UPSTREAM` (par défaut `http://server:3000`). Le nom est résolu par le DNS de Docker au moment de la requête : le conteneur démarre même si le serveur n'est pas encore lancé. L'entrée dans le Docker Compose du projet sera ajoutée avec le socle Compose (D2, [#114](https://github.com/eric-faure-dunand/AREA/issues/114)).
+nginx sert le build sur le port 8080, sans droits root, avec une CSP stricte, et relaie `/api/` et `/about.json` vers `API_UPSTREAM` (par défaut `http://server:3000`). Le nom est résolu par le DNS de Docker au moment de la requête : le conteneur démarre même si le serveur n'est pas encore lancé.
 
 Le journal d’accès nginx écrit en JSON sur la sortie standard. Il contient
 la méthode, le chemin demandé sans les paramètres, le statut et la durée
@@ -72,7 +85,6 @@ des corps HTTP, reste à vérifier sur l’environnement déployé.
 | `src/pages/`      | Pages de l'application                                                                          |
 | `src/styles/`     | Palette et styles de base                                                                       |
 | `e2e/`            | Tests fonctionnels et d'accessibilité                                                           |
-| `mock/`           | Contrat utilisé tant que le serveur ne publie pas le sien                                       |
 
 Les textes affichés passent tous par les fichiers de traduction ; la langue par défaut est celle du navigateur, sinon l'anglais, et le choix est conservé.
 

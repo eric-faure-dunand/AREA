@@ -11,9 +11,9 @@
 #   5. au redémarrage, PostgreSQL n'a rien à récupérer et migrate ne rejoue
 #      aucune migration ;
 #   6. les données survivent à `docker compose down` (volume nommé) ;
-#   7. les erreurs de contraintes restent visibles sans credentials, y
-#      compris après recréation du conteneur sur le même volume.
-# Prérequis : Docker (Compose v2), curl, et le port 8080 de l'hôte libre.
+#   7. les credentials sont chiffrés et relus, les erreurs de contraintes
+#      restent visibles sans credentials, y compris sur le même volume recréé.
+# Prérequis : Docker (Compose v2), Node.js, curl et le port 8080 de l'hôte libre.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -22,6 +22,10 @@ cd "$(dirname "$0")/.."
 SERVICES="db migrate server"
 export DB_ADMIN_PASSWORD="test-admin-password"
 export DB_SERVER_PASSWORD="test-server-password"
+# Une clé par exécution, conservée pendant la recréation des conteneurs.
+export TOKEN_ENCRYPTION_ACTIVE_KEY="stack-test"
+TOKEN_ENCRYPTION_KEYS="$TOKEN_ENCRYPTION_ACTIVE_KEY:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+export TOKEN_ENCRYPTION_KEYS
 # Aucun relais externe ne doit être utilisé durant l'inscription de test.
 export SMTP_HOST="" WEB_ORIGIN=""
 BASE_URL="http://127.0.0.1:8080"
@@ -95,11 +99,13 @@ const assert = require("node:assert/strict");
 const { ConfigService } = require("@nestjs/config");
 const { eq, sql } = require("drizzle-orm");
 const { serviceConnections, users } = require("./dist/db/schema");
+const { CredentialEncryptionService } = require("./dist/src/credentialEncryption/credentialEncryption.service");
 const { DatabaseService } = require("./dist/src/database/database.service");
 const { ServiceConnectionsService } = require("./dist/src/serviceConnections/serviceConnections.service");
 
 const [, , phase, marker] = process.argv;
-const database = new DatabaseService(new ConfigService());
+const config = new ConfigService();
+const database = new DatabaseService(config);
 
 async function checkConnections() {
   try {
@@ -112,26 +118,47 @@ async function checkConnections() {
     assert.deepEqual(identity, { role: "area_server", rolsuper: false, can_change_logging: false });
     const [user] = await db.select({ id: users.id }).from(users)
       .where(eq(users.email, "stack@example.test"));
-    const service = new ServiceConnectionsService(database);
+    const service = new ServiceConnectionsService(database, new CredentialEncryptionService(config));
+    if (phase === "volume-existant") {
+      const previous = await service.find(user.id, "sec2-volume-neuf");
+      assert.equal(previous?.credentials.accessToken, "credential-sec2-factice-volume-neuf-succes");
+    }
     const input = {
       userId: user.id, serviceId: `sec2-${phase}`,
-      encryptedCredentials: { accessTokenEncrypted: `${marker}-succes` },
+      credentials: { accessToken: `${marker}-succes` },
       scopes: [], status: "connected",
     };
     const { id } = await service.replace(input);
     const [stored] = await db.select().from(serviceConnections).where(eq(serviceConnections.id, id));
-    assert.equal(stored.accessTokenEncrypted, `${marker}-succes`);
+    assert.ok(stored.accessTokenEncrypted.startsWith(`v1:${config.get("TOKEN_ENCRYPTION_ACTIVE_KEY")}:`));
+    assert.equal(JSON.stringify(stored).includes(marker), false);
+    const expected = {
+      status: "connected",
+      credentials: { ...input.credentials, refreshToken: null, webhookUrl: null },
+    };
+    assert.deepEqual(await service.find(user.id, input.serviceId), expected);
 
     await assert.rejects(service.replace({
       ...input, status: "statut-factice-invalide",
-      encryptedCredentials: { accessTokenEncrypted: `${marker}-refus` },
+      credentials: { accessToken: `${marker}-refus` },
     }), (error) => {
       assert.deepEqual(error.getResponse(), { code: "INTERNAL_ERROR", message: "Internal error" });
       assert.equal(error.cause, undefined);
       return true;
     });
+
+    // C8 chiffre avant l'écriture. Une ligne volontairement invalide permet
+    // encore de tester la fuite du paramètre brut dans le détail PostgreSQL.
+    await assert.rejects(db.update(serviceConnections)
+      .set({ status: "statut-factice-invalide", accessTokenEncrypted: `${marker}-sql` })
+      .where(eq(serviceConnections.id, id)), (error) => {
+      assert.equal(error.cause?.code, "23514");
+      assert.equal(error.cause?.constraint, "ck_service_connections_status");
+      return true;
+    });
     const [preserved] = await db.select().from(serviceConnections).where(eq(serviceConnections.id, id));
     assert.deepEqual(preserved, stored);
+    assert.deepEqual(await service.find(user.id, input.serviceId), expected);
   } finally {
     await database.onApplicationShutdown();
   }
@@ -145,19 +172,21 @@ JS
   ) || fail "écriture ou erreur applicative inattendue pendant le contrôle SEC-2 ($phase)"
   server_logs=$(compose logs server 2>&1) \
     || fail "impossible de récupérer le journal du serveur ($phase)"
-  if printf '%s\n' "$app_output" | grep -Fq "$marker" ||
-    printf '%s\n' "$server_logs" | grep -Fq "$marker"; then
-    fail "un credential fictif apparaît dans le journal applicatif ($phase)"
-  fi
-  db_logs=$(compose logs db 2>&1)
+  db_logs=$(compose logs db 2>&1) \
+    || fail "impossible de récupérer le journal PostgreSQL ($phase)"
+  for output in "$app_output" "$server_logs" "$db_logs"; do
+    case "$output" in
+      *"$marker"*|*"v1:$TOKEN_ENCRYPTION_ACTIVE_KEY:"*|*"${TOKEN_ENCRYPTION_KEYS#*:}"*)
+        echo "ÉCHEC : un credential ou une clé apparaît dans les journaux ($phase)" >&2
+        exit 1
+        ;;
+    esac
+  done
   printf '%s\n' "$db_logs" | grep -Eq 'ERROR:.*ck_service_connections_status' \
     || fail "le diagnostic de contrainte PostgreSQL a disparu ($phase)"
-  if printf '%s\n' "$db_logs" | grep -Fq "$marker"; then
-    fail "un credential fictif apparaît dans les journaux PostgreSQL ($phase)"
-  fi
   settings=$(sql_as_admin "SELECT current_setting('log_error_verbosity'), current_setting('log_parameter_max_length'), current_setting('log_parameter_max_length_on_error'), current_setting('log_statement'), current_setting('log_min_error_statement')")
   [ "$settings" = "terse|0|0|none|panic" ] || fail "réglages PostgreSQL inattendus ($phase)"
-  echo "OK : écriture avec area_server et erreur de contrainte sans credential ($phase)"
+  echo "OK : chiffrement, relecture avec area_server et erreur de contrainte sans credential ($phase)"
 }
 
 echo "Construction et lancement de : $SERVICES..."

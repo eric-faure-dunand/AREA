@@ -2,11 +2,12 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 const MOCK_API_URL = "http://localhost:4010";
+const apiUpstream = process.env.API_UPSTREAM ?? MOCK_API_URL;
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    proxy: { "/api": MOCK_API_URL, "/about.json": MOCK_API_URL },
+    proxy: { "/api": apiUpstream, "/about.json": apiUpstream },
   },
   test: {
     environment: "jsdom",

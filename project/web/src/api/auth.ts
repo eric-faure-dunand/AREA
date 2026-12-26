@@ -2,13 +2,13 @@ import { apiClient } from "./apiClient";
 import { type ApiResult, requestData, requestWithoutData } from "./apiResult";
 import type { components } from "./schema";
 
-export type User = components["schemas"]["User"];
-export type Provider = components["schemas"]["Provider"];
-export type RegisterRequest = components["schemas"]["RegisterRequest"];
+export type User = components["schemas"]["CurrentUserDto"];
+export type Provider = components["schemas"]["IdentityProviderDto"];
+export type RegisterRequest = components["schemas"]["RegisterDto"];
 
 export function register(
   request: RegisterRequest,
-): Promise<ApiResult<components["schemas"]["Account"]>> {
+): Promise<ApiResult<components["schemas"]["RegisteredUserDto"]>> {
   return requestData(apiClient.POST("/api/auth/register", { body: request }));
 }
 

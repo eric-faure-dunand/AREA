@@ -14,7 +14,7 @@ const SIGNING_KEY_BYTES = 32;
 const SIGNING_KEY_BASE64URL_LENGTH = 43;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
-interface SessionIdentity {
+export interface SessionIdentity {
   userId: string;
   sessionId: string;
 }

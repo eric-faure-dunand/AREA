@@ -29,6 +29,7 @@ import { RegisteredUserDto } from "../../src/auth/dto/registeredUser.dto";
 import { PasswordService } from "../../src/auth/password/password.service";
 import { SessionService } from "../../src/auth/session/session.service";
 import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessToken.service";
+import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 
@@ -769,7 +770,7 @@ describe("Comptes locaux sur PostgreSQL", () => {
     }
   });
 
-  describe("Rotation et révocation des sessions", () => {
+  describe("Sessions sur PostgreSQL", () => {
     async function openSession(username: string) {
       const userId = await createSessionUser(username);
       const tokens = await sessionService.issue(userId);
@@ -816,6 +817,93 @@ describe("Comptes locaux sur PostgreSQL", () => {
         .setExpirationTime(now - 1)
         .sign(SIGNING_KEY);
     }
+
+    describe("Vérification des sessions actives", () => {
+      function authenticate(accessToken: string) {
+        return moduleRef.get(SessionAuthenticationService).authenticate({
+          authorization: `Bearer ${accessToken}`,
+        });
+      }
+
+      function expectDenied(accessToken: string) {
+        return expectLoginError(
+          authenticate(accessToken),
+          401,
+          "UNAUTHENTICATED",
+          "Unauthenticated",
+        );
+      }
+
+      it("identifie la même session par cookie ou Bearer sans modifier les empreintes", async () => {
+        const { userId, sessionId, accessToken, refreshToken } =
+          await openSession("active-session");
+        const before = await readSession(sessionId);
+        const cookie = `area_session=${accessToken}; area_refresh=${refreshToken}`;
+        const service = moduleRef.get(SessionAuthenticationService);
+        assert.deepEqual(await service.authenticate({ cookie }), {
+          userId,
+          sessionId,
+        });
+        assert.deepEqual(await authenticate(accessToken), {
+          userId,
+          sessionId,
+        });
+        await expectLoginError(
+          service.authenticate({ cookie: `area_refresh=${refreshToken}` }),
+          401,
+          "UNAUTHENTICATED",
+          "Unauthenticated",
+        );
+        await expectDenied(refreshToken);
+        assert.deepEqual(await readSession(sessionId), before);
+      });
+
+      it("refuse un JWT expiré, une session inconnue et un compte différent du titulaire", async () => {
+        const { userId, sessionId, accessToken } =
+          await openSession("active-owner");
+        const other = await createSessionUser("active-other");
+        await expectDenied(await expiredJwt(sessionId, userId));
+        for (const identity of [
+          { userId: other, sessionId },
+          { userId, sessionId: "9d36216b-9a40-4f3e-bba4-7a8a2e701577" },
+        ]) {
+          const signed = await accessTokens.sign(
+            identity,
+            new Date(Date.now() + 60_000),
+          );
+          await expectDenied(signed.accessToken);
+        }
+        assert.deepEqual(await authenticate(accessToken), {
+          userId,
+          sessionId,
+        });
+      });
+
+      it("refuse un JWT encore valide après révocation, expiration ou suppression de la session", async () => {
+        const first = await openSession("active-revoked");
+        const other = await sessionService.issue(first.userId);
+        await sessionService.revoke({ refreshToken: first.refreshToken });
+        await expectDenied(first.accessToken);
+        assert.equal(
+          (await authenticate(other.accessToken)).userId,
+          first.userId,
+        );
+
+        const expired = await openSession("active-expired");
+        await database.db
+          .update(sessions)
+          .set({
+            createdAt: sql`clock_timestamp() - interval '30 days'`,
+            expiresAt: sql`clock_timestamp()`,
+          })
+          .where(eq(sessions.id, expired.sessionId));
+        await expectDenied(expired.accessToken);
+
+        const removed = await openSession("active-removed");
+        await database.db.delete(users).where(eq(users.id, removed.userId));
+        await expectDenied(removed.accessToken);
+      });
+    });
 
     describe("POST /api/auth/logout", () => {
       const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };

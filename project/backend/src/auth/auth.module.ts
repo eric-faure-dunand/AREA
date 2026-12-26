@@ -13,6 +13,7 @@ import { CurrentUserService } from "./currentUser.service";
 import { PasswordModule } from "./password/password.module";
 import { SessionService } from "./session/session.service";
 import { SessionAccessTokenService } from "./session/sessionAccessToken.service";
+import { SessionAuthenticationService } from "./session/sessionAuthentication.service";
 import { SessionHttpService } from "./sessionHttp.service";
 
 /** Fournit la logique métier des comptes et de l'authentification. */
@@ -28,6 +29,7 @@ import { SessionHttpService } from "./sessionHttp.service";
     AccountConfirmationResendService,
     SessionService,
     SessionAccessTokenService,
+    SessionAuthenticationService,
   ],
   exports: [
     AuthService,

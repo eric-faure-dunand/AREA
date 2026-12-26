@@ -176,6 +176,24 @@ function readCookie(
   return cookie?.slice(name.length + 1);
 }
 
+export function assertPrivateOrigin(
+  headers: IncomingHttpHeaders,
+  config: ConfigService,
+): void {
+  const hasCookie = hasSessionCookie(headers.cookie);
+  if (!hasCookie && headers.authorization === undefined) {
+    return;
+  }
+  // Le transport dépend des preuves reçues, même si le mode mobile est forgé.
+  const isMobile = !hasCookie;
+  assertOrigin(
+    config,
+    headers,
+    isMobile,
+    config.get<string>("NODE_ENV") === "production",
+  );
+}
+
 function assertOrigin(
   config: ConfigService,
   headers: IncomingHttpHeaders,

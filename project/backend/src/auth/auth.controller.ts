@@ -9,6 +9,10 @@ import {
   Post,
   Res,
 } from "@nestjs/common";
+import {
+  Public,
+  SessionRevocation,
+} from "../common/auth/sessionPolicy.decorator";
 import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AccountConfirmationResendService } from "./accountConfirmationResend.service";
 import { AuthService } from "./auth.service";
@@ -36,11 +40,13 @@ export class AuthController {
     private readonly sessions: SessionHttpService,
   ) {}
 
+  @Public()
   @Post("register")
   register(@Body() input: RegisterDto): Promise<RegisteredUserDto> {
     return this.authService.register(input);
   }
 
+  @Public()
   @Post("login")
   @HttpCode(HttpStatus.OK)
   @Header("Cache-Control", "no-store")
@@ -53,6 +59,7 @@ export class AuthController {
     return presentSession(response, session, SESSION_TTL_MS);
   }
 
+  @Public()
   @Post("token")
   @HttpCode(HttpStatus.OK)
   @Header("Cache-Control", "no-store")
@@ -66,6 +73,7 @@ export class AuthController {
     return presentSession(response, session, remainingMs);
   }
 
+  @SessionRevocation()
   @Post("logout")
   @HttpCode(HttpStatus.NO_CONTENT)
   @Header("Cache-Control", "no-store")
@@ -80,12 +88,14 @@ export class AuthController {
     }
   }
 
+  @Public()
   @Post("confirm")
   @HttpCode(HttpStatus.NO_CONTENT)
   confirm(@Body() input: ConfirmAccountDto): Promise<void> {
     return this.accountConfirmationService.confirm(input.token);
   }
 
+  @Public()
   @Post("confirm/resend")
   @HttpCode(HttpStatus.ACCEPTED)
   resendConfirmation(@Body() input: ResendConfirmationDto): void {

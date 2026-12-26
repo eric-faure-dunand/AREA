@@ -1,6 +1,6 @@
 import { Module, OnModuleInit } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { AbstractHttpAdapter, HttpAdapterHost } from "@nestjs/core";
+import { AbstractHttpAdapter, APP_GUARD, HttpAdapterHost } from "@nestjs/core";
 import { INVALID_REQUEST } from "../common/validation/apiValidation.pipe";
 import { DatabaseModule } from "../database/database.module";
 import { MailModule } from "../mail/mail.module";
@@ -12,6 +12,7 @@ import { AuthService } from "./auth.service";
 import { CurrentUserService } from "./currentUser.service";
 import { PasswordModule } from "./password/password.module";
 import { SessionService } from "./session/session.service";
+import { SessionGuard } from "./session/session.guard";
 import { SessionAccessTokenService } from "./session/sessionAccessToken.service";
 import { SessionAuthenticationService } from "./session/sessionAuthentication.service";
 import { SessionHttpService } from "./sessionHttp.service";
@@ -30,6 +31,7 @@ import { SessionHttpService } from "./sessionHttp.service";
     SessionService,
     SessionAccessTokenService,
     SessionAuthenticationService,
+    { provide: APP_GUARD, useClass: SessionGuard },
   ],
   exports: [
     AuthService,

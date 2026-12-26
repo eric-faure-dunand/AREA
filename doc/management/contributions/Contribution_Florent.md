@@ -61,7 +61,7 @@ Mes 11 PR mergées ont toutes été approuvées : 9 par Soha (dont [#177](https:
 
 ### Faites pour les autres (C14)
 
-5 relectures : [#187](https://github.com/eric-faure-dunand/AREA/pull/187) et [#212](https://github.com/eric-faure-dunand/AREA/pull/212) (Eric), [#188](https://github.com/eric-faure-dunand/AREA/pull/188) (Hilal), [#201](https://github.com/eric-faure-dunand/AREA/pull/201) et [#205](https://github.com/eric-faure-dunand/AREA/pull/205) (Soha). **Toutes sont des approbations sans commentaire** : elles ne prouvent pas ce que j'ai vérifié, et ne respectent pas la règle de [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md#relecture).
+7 relectures : [#187](https://github.com/eric-faure-dunand/AREA/pull/187) et [#212](https://github.com/eric-faure-dunand/AREA/pull/212) (Eric), [#188](https://github.com/eric-faure-dunand/AREA/pull/188) (Hilal), [#201](https://github.com/eric-faure-dunand/AREA/pull/201) et [#205](https://github.com/eric-faure-dunand/AREA/pull/205) (Soha), [#342](https://github.com/eric-faure-dunand/AREA/pull/342) et [#343](https://github.com/eric-faure-dunand/AREA/pull/343) (Ana). **Toutes sont des approbations sans commentaire** : elles ne prouvent pas ce que j'ai vérifié, et ne respectent pas la règle de [HOWTOCONTRIBUTE.md](../../HOWTOCONTRIBUTE.md#relecture).
 
 Pour le Final : une synthèse qui cite les règles vérifiées dans chaque relecture, et en priorité les PR du serveur qui touchent les routes utilisées par le web.
 

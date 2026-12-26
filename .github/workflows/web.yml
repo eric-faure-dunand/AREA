@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "project/web/**"
+      - "project/backend/openapi.yaml"
       - ".github/workflows/web.yml"
   push:
     branches: [dev, prod]
     paths:
       - "project/web/**"
+      - "project/backend/openapi.yaml"
       - ".github/workflows/web.yml"
 
 jobs:
@@ -27,6 +29,7 @@ jobs:
           cache-dependency-path: project/web/package-lock.json
 
       - run: npm ci
+      - run: npm run api:check
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

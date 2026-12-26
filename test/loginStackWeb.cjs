@@ -8,7 +8,7 @@ const {
   expect,
 } = require("../project/web/node_modules/@playwright/test");
 
-function httpsProxy(upstream, testDir, loginPath, loginBodies) {
+function httpsProxy(upstream, testDir, loginPath, loginBodies, exchanges) {
   return https.createServer(
     {
       key: readFileSync(path.join(testDir, "key.pem")),
@@ -29,6 +29,14 @@ function httpsProxy(upstream, testDir, loginPath, loginBodies) {
           headers: { ...request.headers, "x-forwarded-proto": "https" },
         },
         (reply) => {
+          if (request.method === "POST") {
+            exchanges.set(request.url, {
+              origin: request.headers.origin,
+              status: reply.statusCode,
+              cache: reply.headers["cache-control"],
+              cookies: reply.headers["set-cookie"],
+            });
+          }
           response.writeHead(reply.statusCode, reply.headers);
           reply.pipe(response);
         },
@@ -42,6 +50,29 @@ function httpsProxy(upstream, testDir, loginPath, loginBodies) {
   );
 }
 
+async function sessionCookies(context, headers) {
+  assert.equal(headers.length, 2);
+  assert.ok(headers.every((cookie) => !/;\s*Domain=/i.test(cookie)));
+  const cookies = new Map(
+    (await context.cookies()).map((cookie) => [cookie.name, cookie]),
+  );
+  for (const [name, cookiePath] of [
+    ["area_session", "/api"],
+    ["area_refresh", "/api/auth"],
+  ]) {
+    const cookie = cookies.get(name);
+    assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax");
+    assert.equal(cookie.path, cookiePath);
+    assert.ok(
+      headers.some((header) => header.startsWith(`${name}=${cookie.value};`)),
+    );
+  }
+  return {
+    accessToken: cookies.get("area_session").value,
+    refreshToken: cookies.get("area_refresh").value,
+  };
+}
+
 async function verifyBrowser({
   origin,
   upstream,
@@ -50,9 +81,17 @@ async function verifyBrowser({
   credentials,
   publicUser,
   sessionCounts,
+  beforeRotation,
 }) {
   const loginBodies = [];
-  const proxy = httpsProxy(upstream, testDir, loginPath, loginBodies);
+  const exchanges = new Map();
+  const proxy = httpsProxy(
+    upstream,
+    testDir,
+    loginPath,
+    loginBodies,
+    exchanges,
+  );
   await new Promise((resolve, reject) => {
     proxy.once("error", reject);
     proxy.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
@@ -101,20 +140,10 @@ async function verifyBrowser({
       page.getByText("Connecté en tant que LoginDocker"),
     ).toBeVisible();
 
-    const headerCookies = await response.headerValues("set-cookie");
-    assert.equal(headerCookies.length, 2);
-    assert.ok(headerCookies.every((cookie) => !/;\s*Domain=/i.test(cookie)));
-    const cookies = new Map(
-      (await context.cookies()).map((cookie) => [cookie.name, cookie]),
+    const initial = await sessionCookies(
+      context,
+      exchanges.get(loginPath).cookies,
     );
-    for (const [name, cookiePath] of [
-      ["area_session", "/api"],
-      ["area_refresh", "/api/auth"],
-    ]) {
-      const cookie = cookies.get(name);
-      assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax");
-      assert.equal(cookie.path, cookiePath);
-    }
     const currentUser = await context.request.get(`${origin}/api/me`);
     console.log(
       `OBSERVÉ : GET /api/me après connexion répond ${currentUser.status()}.`,
@@ -123,12 +152,53 @@ async function verifyBrowser({
     console.log(
       "OK : vrai formulaire web, origine HTTPS, profil public et cookies sécurisés.",
     );
-    return {
-      accessToken: cookies.get("area_session").value,
-      refreshToken: cookies.get("area_refresh").value,
-    };
+
+    const verifyRotation = beforeRotation(initial);
+    // Sans garde U8, déclencher le POST depuis la page plutôt que simuler un 401.
+    const body = await page.evaluate(async () => {
+      const response = await fetch("/api/auth/token", {
+        method: "POST",
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(10_000),
+      });
+      return response.json();
+    });
+    const refresh = exchanges.get("/api/auth/token");
+    assert.equal(refresh.status, 200);
+    assert.equal(refresh.origin, origin);
+    assert.equal(refresh.cache, "no-store");
+    assert.deepEqual(body, { user: publicUser });
+    const renewed = await sessionCookies(context, refresh.cookies);
+    verifyRotation(renewed);
+    assert.equal(sessionCounts(), "1|2");
+    console.log(
+      "OK : rotation HTTPS et remplacement des deux cookies dans Chromium.",
+    );
+
+    await page.getByRole("button", { name: "Se déconnecter" }).click();
+    await expect(
+      page.getByText("Connecté en tant que LoginDocker"),
+    ).toHaveCount(0);
+    const logout = exchanges.get("/api/auth/logout");
+    assert.equal(logout.status, 204);
+    assert.equal(logout.origin, origin);
+    assert.equal(logout.cache, "no-store");
+    const cleared = logout.cookies;
+    assert.equal(cleared.length, 2);
+    assert.ok(cleared.every((cookie) => /;\s*Max-Age=0(?:;|$)/i.test(cookie)));
+    const remaining = await context.cookies();
+    assert.ok(
+      !remaining.some(({ name }) =>
+        ["area_session", "area_refresh"].includes(name),
+      ),
+    );
+    console.log(
+      "OK : déconnexion par le client web et suppression effective des cookies.",
+    );
+    return [initial, renewed];
   } finally {
     await browser?.close();
+    proxy.closeAllConnections();
     await new Promise((resolve) => proxy.close(resolve));
   }
 }

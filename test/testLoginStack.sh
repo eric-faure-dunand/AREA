@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Vérifie le login sur les images de production et une base Compose isolée.
+# Vérifie le cycle des sessions sur les images de production et une base Compose isolée.
 set -eu
 
 cd "$(dirname "$0")/.."

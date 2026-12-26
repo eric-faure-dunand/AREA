@@ -508,7 +508,7 @@ succès portent `Cache-Control: no-store`. Les détails HTTP, l'écart de
 contrat et la proposition de limitation des tentatives sont décrits
 dans [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#politique-http-du-login).
 
-#### Vérification Docker du login (U6, lot 4B)
+#### Vérification Docker des sessions (U6 et U7)
 
 Depuis la racine du dépôt, avec Node.js, les dépendances web et Chromium
 installés, Docker Compose v2, OpenSSL et curl :
@@ -529,7 +529,7 @@ Le certificat autosigné est réservé au navigateur de test et les
 ports des conteneurs sont attribués sur la boucle locale. Le script
 utilise des données fictives et supprime ses ressources à la fin.
 
-Résultats observés le 23/12/2026 sur la branche U6 :
+Résultats du login observés le 23/12/2026 sur la branche U6 :
 
 - Chromium a soumis le formulaire du client web via nginx au backend
   réel. En HTTPS, l'origine correspondait à `WEB_ORIGIN`, la réponse
@@ -549,12 +549,12 @@ Résultats observés le 23/12/2026 sur la branche U6 :
 - Après connexion, `GET /api/me` répondait encore `404`. Le client web
   utilise cette route au chargement pour restaurer son état de session.
   Le test valide le login et l'émission des cookies. La restauration
-  après rechargement et la déconnexion restent à intégrer.
+  après rechargement et la déconnexion restaient à intégrer à cette date.
 
 Le refus d'origine `403 CSRF_ORIGIN_DENIED` est observable sur la stack
 mais manque dans l'énumération du `403` de `POST /api/auth/login`.
 Le commentaire d'en-tête d'`openapi.yaml` désigne `npm run openapi`, absent
-du backend et de la branche distante `openapi` consultée. Avec l'équipe,
+du backend. La branche distante `openapi` a été supprimée. Avec l'équipe,
 retrouver ou rétablir d'abord le générateur et sa source serveur, puis
 déclarer les deux codes `403` et les réponses web et mobile avant de
 régénérer le YAML. Le mobile pourra ensuite exécuter `npm run api:generate`
@@ -617,3 +617,54 @@ Le contrat généré décrit seulement `sessionCookie` ou `bearer`. À la
 prochaine génération, préciser `area_refresh`, le mode mobile et son
 corps facultatif, la cohérence des preuves, l'effacement des cookies
 et le refus `403`. [ADR-007](../../doc/architecture/decisions/ADR-007-local-login-sessions.md#rafraîchissement-et-déconnexion-u7)
+
+### Intégration du cycle des sessions (U7, lot 6)
+
+Relancer `sh test/testLoginStack.sh` depuis la racine avec les mêmes
+prérequis que pour U6. Le script réutilise le projet Compose temporaire,
+le serveur Node 22 Alpine, PostgreSQL 16 avec le rôle applicatif
+`area_server`, nginx et le proxy HTTPS local de test.
+
+Résultats observés le 24/12/2026 et confirmés le 26/12/2026 sur la branche U7 :
+
+- Chromium a utilisé le formulaire de connexion et le bouton de déconnexion
+  du client web. Entre les deux, le test a lancé un `fetch` de même origine
+  depuis la page, sans corps, vers `/api/auth/token`. Le serveur a répondu
+  `200 { user }` et Chromium a enregistré les deux cookies renouvelés.
+  Après le `204` de déconnexion, les deux cookies avaient disparu du
+  navigateur et le refresh de la session révoquée a reçu `401 SESSION_EXPIRED`.
+- En HTTP mobile simulé, le login et la rotation ont renvoyé
+  `{ user, tokens }` sans cookie. Le rejeu du refresh initial a produit
+  `401 SESSION_EXPIRED` et rendu son successeur inutilisable. Pour une
+  autre session, le test a signé un JWT expiré avec la clé éphémère
+  de la stack. Le JWT seul a reçu `401 UNAUTHENTICATED`. Avec le refresh
+  courant, la déconnexion a renvoyé `204` sans émettre de jeton.
+- PostgreSQL a conservé l'identifiant et l'échéance initiale à chaque
+  rotation. Le bilan était de trois sessions révoquées, cinq empreintes
+  et aucune session active. Les journaux de `db`, `server` et
+  `client_web` ne contenaient aucun des marqueurs fictifs recherchés
+  pour les identifiants, mots de passe, jetons, empreintes et clé de
+  signature. Ce contrôle porte sur les requêtes de cette stack.
+
+#### Intégration restante
+
+- **U8** doit vérifier le JWT et l'état de sa session à chaque accès
+  privé. La révocation bloque déjà le refresh. Le refus immédiat d'un
+  JWT encore valide sur une route privée dépend de ce garde. Le test
+  déclenche directement la rotation, sans simuler un `401` d'une route
+  privée ni valider la relance automatique de la requête.
+- **`GET /api/me`** répondait encore `404`. Le client web interroge
+  cette route au chargement pour restaurer le profil. Le maintien de
+  l'état connecté après rechargement dépend de sa mise à disposition.
+- **M7** doit connecter les appels mobiles, stocker les deux jetons de
+  façon sécurisée, remplacer la paire après rotation et la supprimer à
+  la déconnexion. Le client API ajoute actuellement le Bearer si un
+  jeton est disponible. Il faut l'omettre pour `/token`. Le test HTTP
+  ne valide pas l'APK, le stockage Android ni la reprise après redémarrage.
+- **Concurrence** : sur la branche U7, le client web lance un
+  rafraîchissement par réponse `401` hors authentification. La PR #337
+  propose de partager la requête en cours dans un même onglet. La
+  coordination entre onglets et la mutualisation côté mobile restent
+  à intégrer. Deux demandes avec le même refresh peuvent révoquer la
+  session même si la première a réussi. Après `401 SESSION_EXPIRED`,
+  revenir à la connexion sans rejouer l'ancien jeton.

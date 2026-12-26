@@ -289,5 +289,13 @@ Les tests HTTP du login couvrent les deux transports, les attributs des
 cookies, les erreurs expurgées et le refus CSRF avec un en-tête mobile
 forgé. Le test PostgreSQL vérifie que les deux réponses déclenchent une
 émission réelle et que le JWT mobile désigne la session dont l'empreinte
-est persistée. La rotation et la révocation par les routes privées
-restent à vérifier avec U7 et U8.
+est persistée.
+
+Les 24 et 26/12/2026, `sh test/testLoginStack.sh` a vérifié la rotation et
+la révocation U7 sur PostgreSQL 16 avec les images Docker du serveur et
+du web. Chromium a renouvelé puis supprimé les deux cookies HTTPS. Le
+test HTTP mobile a confirmé le refus du rejeu et la révocation avec un
+JWT expiré accompagné du refresh courant. Le contrôle du JWT révoqué
+sur les routes privées relève de U8. Les limites de la restauration
+du profil et du client mobile sont détaillées dans le
+[README backend](../../../project/backend/README.md#intégration-du-cycle-des-sessions-u7-lot-6).

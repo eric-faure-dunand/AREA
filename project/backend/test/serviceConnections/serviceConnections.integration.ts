@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -8,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { serviceConnections, users } from "../../db/schema";
+import { CredentialDecryptionError } from "../../src/credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsModule } from "../../src/serviceConnections/serviceConnections.module";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
@@ -18,10 +20,10 @@ function connection(userId: string, serviceId = "google"): ReplaceInput {
   return {
     userId,
     serviceId,
-    encryptedCredentials: {
-      accessTokenEncrypted: "acces-chiffre-factice",
-      refreshTokenEncrypted: "rafraichissement-chiffre-factice",
-      webhookUrlEncrypted: "webhook-chiffre-factice",
+    credentials: {
+      accessToken: "acces-en-clair-factice",
+      refreshToken: "rafraichissement-en-clair-factice",
+      webhookUrl: "https://webhook.example.test/en-clair-factice",
     },
     scopes: ["portee-factice"],
     expiresAt: new Date("2030-01-02T03:04:05.678Z"),
@@ -52,7 +54,13 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
       imports: [ServiceConnectionsModule],
     })
       .overrideProvider(ConfigService)
-      .useValue(new ConfigService({ DATABASE_URL: url.href }))
+      .useValue(
+        new ConfigService({
+          DATABASE_URL: url.href,
+          TOKEN_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64url")}`,
+          TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
+        }),
+      )
       .compile();
     database = moduleRef.get(DatabaseService);
     service = moduleRef.get(ServiceConnectionsService);
@@ -91,11 +99,26 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     const first = await service.replace(input);
     const initial = await findConnection(userId);
     assert.deepEqual(first, { id: initial.id });
+    const { accessTokenEncrypted, refreshTokenEncrypted, webhookUrlEncrypted } =
+      initial;
+    for (const stored of [
+      accessTokenEncrypted,
+      refreshTokenEncrypted,
+      webhookUrlEncrypted,
+    ]) {
+      assert.match(stored ?? "", /^v1:k1:/);
+    }
+    assert.deepEqual(await service.find(userId, input.serviceId), {
+      status: "connected",
+      credentials: input.credentials,
+    });
     assert.deepEqual(initial, {
       id: first.id,
       userId,
       serviceId: input.serviceId,
-      ...input.encryptedCredentials,
+      accessTokenEncrypted,
+      refreshTokenEncrypted,
+      webhookUrlEncrypted,
       scopes: input.scopes,
       expiresAt: input.expiresAt,
       status: input.status,
@@ -112,7 +135,7 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     const second = await service.replace({
       userId,
       serviceId: input.serviceId,
-      encryptedCredentials: {},
+      credentials: {},
       scopes: [],
       status: "reconnect_required",
     });
@@ -142,7 +165,7 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
       connection(orphan),
       {
         ...connection(userId),
-        encryptedCredentials: { accessTokenEncrypted: "" },
+        credentials: { accessToken: "" },
       },
     ]) {
       await assert.rejects(service.replace(input), (error: unknown) => {
@@ -165,17 +188,13 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
         ...connection(userId),
         account: "Premier compte",
         scopes: ["premiere-portee"],
-        encryptedCredentials: {
-          accessTokenEncrypted: "premier-chiffre-factice",
-        },
+        credentials: { accessToken: "premier-en-clair-factice" },
       },
       {
         ...connection(userId),
         account: "Second compte",
         scopes: ["seconde-portee"],
-        encryptedCredentials: {
-          accessTokenEncrypted: "second-chiffre-factice",
-        },
+        credentials: { accessToken: "second-en-clair-factice" },
       },
     ];
     const storedIds = await Promise.all(
@@ -186,9 +205,10 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     const winner = inputs.find((input) => input.account === stored.account);
     assert.ok(winner);
     assert.deepEqual(stored.scopes, winner.scopes);
+    const found = await service.find(userId, "google");
     assert.equal(
-      stored.accessTokenEncrypted,
-      winner.encryptedCredentials.accessTokenEncrypted,
+      found?.credentials.accessToken,
+      winner.credentials.accessToken,
     );
   });
 
@@ -208,5 +228,40 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     assert.equal((await findConnection(first)).account, "Autre compte de test");
     assert.deepEqual(await findConnection(first, "discord"), discord);
     assert.deepEqual(await findConnection(second), otherAccount);
+  });
+
+  it("ne laisse aucun credential en clair dans la table", async () => {
+    const userId = await createUser("lecture-du-dump");
+    const input = connection(userId);
+    await service.replace(input);
+    const dump = JSON.stringify(
+      await database.db.execute("SELECT * FROM service_connections"),
+    );
+    assert.ok(dump.includes(userId));
+    assert.match(dump, /v1:k1:/);
+    for (const secret of Object.values(input.credentials)) {
+      assert.ok(secret);
+      assert.equal(dump.includes(secret), false);
+    }
+  });
+
+  it("refuse un credential altéré en base et demande une reconnexion", async () => {
+    const userId = await createUser("alteration");
+    await service.replace(connection(userId));
+    const { accessTokenEncrypted } = await findConnection(userId);
+    const parts = (accessTokenEncrypted ?? "").split(":");
+    const ciphertext = Buffer.from(parts[3], "base64url");
+    ciphertext[0] ^= 1;
+    parts[3] = ciphertext.toString("base64url");
+    await database.db
+      .update(serviceConnections)
+      .set({ accessTokenEncrypted: parts.join(":") })
+      .where(eq(serviceConnections.userId, userId));
+
+    await assert.rejects(
+      service.find(userId, "google"),
+      CredentialDecryptionError,
+    );
+    assert.equal((await findConnection(userId)).status, "reconnect_required");
   });
 });

@@ -91,8 +91,9 @@ et URL du webhook. Elles bornent les champs que la persistance reçoit et
 permettent de vider chacun explicitement lors d’une reconnexion. Un JSON
 générique serait plus flexible, mais reporterait la vérification des champs
 et de leur présence sur chaque consommateur. Les chaînes chiffrées restent
-opaques pour la base. La proposition de Florent sur leur enveloppe reste à
-intégrer avec C8.
+opaques pour la base. Leur format est décrit dans
+[ADR-006](decisions/ADR-006-chiffrement-des-jetons.md) : la persistance
+chiffre à l’écriture et déchiffre à la lecture (C8).
 
 Seuls `connected` et `reconnect_required` ont un sens pour une ligne
 persistée. Pour C7, `not_connected` décrit l’absence de ligne pour un
@@ -112,12 +113,12 @@ l’autorisation fournie par le service tiers.
 
 | Tâche        | Responsabilité                                                                                               |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
-| C4 — Ana     | Schéma, migration et remplacement complet des credentials déjà chiffrés et des métadonnées.                  |
-| C5 — Eric    | Flux OAuth2, validation du retour fournisseur, échange du code et appel de la persistance après chiffrement. |
+| C4 — Ana     | Schéma, migration et remplacement complet des credentials et des métadonnées.                                |
+| C5 — Eric    | Flux OAuth2, validation du retour fournisseur, échange du code et appel de la persistance.                   |
 | C7 — Ana     | Endpoints de liste, de connexion et de déconnexion, avec projection publique sans credentials.               |
 | C8 — Florent | Intégration de SEC-CRYPTO au stockage, chiffrement et refus des données altérées.                            |
 
-C4 ne réalise ni le chiffrement, ni la validation des autorisations OAuth2,
+C4 ne réalise ni la validation des autorisations OAuth2,
 ni la révocation chez le fournisseur. La cascade PostgreSQL supprime
 uniquement la ligne locale. Le [README du serveur](../../project/backend/README.md#persistance-des-connexions-aux-services)
 décrit le schéma, l’interface et les résultats des tests. Les responsabilités

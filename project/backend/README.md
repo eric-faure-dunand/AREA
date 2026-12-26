@@ -581,6 +581,11 @@ Un corps invalide ou un mélange de transports donne `400 VALIDATION_ERROR`.
 Une origine refusée donne `403 CSRF_ORIGIN_DENIED`. Un cookie de
 rafraîchissement absent ou un jeton inconnu, expiré, révoqué ou rejoué donne
 `401 SESSION_EXPIRED`. Une erreur technique donne `500 INTERNAL_ERROR`.
+Si l'émission et l'échéance tombent dans la même seconde, aucun JWT
+valide ne peut être émis sans dépasser l'échéance. Le serveur renvoie
+`401 SESSION_EXPIRED` et annule la rotation sans consommer le refresh
+ni conserver de nouvelle empreinte.
+
 Le rejeu révoque la session, y compris le successeur déjà émis. Les clients
 doivent donc mutualiser les demandes concurrentes de rafraîchissement.
 

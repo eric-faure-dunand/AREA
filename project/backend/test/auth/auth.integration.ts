@@ -991,6 +991,48 @@ describe("Comptes locaux sur PostgreSQL", () => {
 
       const expired = { code: "SESSION_EXPIRED", message: "Session expired" };
 
+      it("refuse la rotation dans la dernière fraction de seconde sans consommer le refresh", async (context) => {
+        const { sessionId, refreshToken } =
+          await openSession("http-last-second");
+        const expiresAt = new Date(
+          Math.floor(Date.now() / 1_000) * 1_000 + 120_500,
+        );
+        await database.db
+          .update(sessions)
+          .set({ expiresAt })
+          .where(eq(sessions.id, sessionId));
+        const before = await readSession(sessionId);
+
+        // PostgreSQL voit une session active. À la signature, iat et exp
+        // tombent dans la même seconde malgré les 500 ms restantes.
+        const clock = context.mock.method(
+          Date,
+          "now",
+          () => expiresAt.getTime() - 500,
+        );
+        const response = await web(refreshToken);
+        assert.deepEqual(await readSession(sessionId), before);
+        assert.equal(response.get("Set-Cookie"), undefined);
+        assert.equal(response.status, 401);
+        assert.deepEqual(response.body, expired);
+
+        // Une milliseconde plus tôt, le JWT peut encore couvrir une seconde.
+        clock.mock.mockImplementation(() => expiresAt.getTime() - 501);
+        const success = await mobile(refreshToken).expect(200);
+        const { tokens } = success.body as Awaited<
+          ReturnType<SessionService["refresh"]>
+        >;
+        assert.equal(tokens.expiresIn, 1);
+        const { payload } = await jwtVerify(tokens.accessToken, SIGNING_KEY, {
+          currentDate: new Date(Date.now()),
+        });
+        assert.equal(payload.exp, Math.floor(expiresAt.getTime() / 1_000));
+        assert.deepEqual(
+          (await readSession(sessionId)).session,
+          before.session,
+        );
+      });
+
       it("borne les deux cookies et le JWT web par l'échéance initiale", async () => {
         const { sessionId, userId, refreshToken } =
           await openSession("http-web");

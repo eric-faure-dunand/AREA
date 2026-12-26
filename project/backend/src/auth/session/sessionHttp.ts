@@ -3,7 +3,6 @@ import {
   BadRequestException,
   ForbiddenException,
   InternalServerErrorException,
-  UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { INVALID_REQUEST } from "../../common/validation/apiValidation.pipe";
@@ -13,7 +12,8 @@ import {
   SessionDto,
   SessionTokensDto,
 } from "../dto/session.dto";
-import { SESSION_EXPIRED, SessionProofs } from "./session.service";
+import { SessionProofs } from "./session.service";
+import { SessionExpiredException } from "./sessionExpired.exception";
 
 export const ACCESS_COOKIE = "area_session";
 export const REFRESH_COOKIE = "area_refresh";
@@ -83,7 +83,7 @@ export function getRefreshToken(
   assertWebRequest(input, headers);
   const token = readCookie(headers.cookie, REFRESH_COOKIE);
   if (!token) {
-    throw new UnauthorizedException(SESSION_EXPIRED);
+    throw new SessionExpiredException();
   }
   return token;
 }

@@ -174,6 +174,10 @@ Les réponses de session utilisent `Cache-Control: no-store`.
   `401 SESSION_EXPIRED`. En cas de rejeu, la transaction valide la
   révocation avant que le serveur renvoie le refus. Une erreur de
   signature ou d'écriture annule la rotation.
+- Si `iat` et `exp` coïncident après conversion en secondes entières,
+  le serveur refuse la rotation avec `401 SESSION_EXPIRED`. Il annule
+  la consommation et l'insertion des empreintes sans modifier l'échéance.
+  Les erreurs techniques restent des `500 INTERNAL_ERROR`.
 
 `POST /api/auth/logout` révoque uniquement la session identifiée par un
 JWT d'accès valide ou par le jeton de rafraîchissement courant d'une

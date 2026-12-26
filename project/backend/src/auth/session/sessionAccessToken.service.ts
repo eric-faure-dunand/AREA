@@ -2,6 +2,7 @@ import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { isUUID } from "class-validator";
 import { errors, jwtVerify, JWTPayload, SignJWT } from "jose";
+import { SessionExpiredException } from "./sessionExpired.exception";
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const MILLISECONDS_PER_SECOND = 1_000;
@@ -48,12 +49,14 @@ export class SessionAccessTokenService {
       issuedAt + ACCESS_TOKEN_TTL_SECONDS,
       Math.floor(sessionExpiresAt.getTime() / MILLISECONDS_PER_SECOND),
     );
+    if (!Number.isSafeInteger(expiresAt)) {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+    // Le JWT exprime les dates en secondes entières et ne peut dépasser l'échéance.
+    if (expiresAt <= issuedAt) {
+      throw new SessionExpiredException();
+    }
     try {
-      if (!Number.isSafeInteger(expiresAt) || expiresAt <= issuedAt) {
-        throw new Error(
-          "Session expiration does not allow access token issuance",
-        );
-      }
       const accessToken = await new SignJWT({ sid: identity.sessionId })
         .setProtectedHeader({ alg: SIGNING_ALGORITHM, typ: TOKEN_TYPE })
         .setIssuer(TOKEN_ISSUER)

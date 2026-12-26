@@ -13,15 +13,12 @@ import {
   SessionAccessProof,
   SessionAccessTokenService,
 } from "./sessionAccessToken.service";
+import { SessionExpiredException } from "./sessionExpired.exception";
 import { createRefreshToken, hashRefreshToken } from "./sessionRefreshToken";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 const UNAUTHENTICATED = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
-export const SESSION_EXPIRED = {
-  code: "SESSION_EXPIRED",
-  message: "Session expired",
-};
 
 type SessionTransaction = Pick<
   DatabaseService["db"],
@@ -81,13 +78,17 @@ export class SessionService {
       result = await this.databaseService.db.transaction((transaction) =>
         this.rotate(transaction, hashRefreshToken(refreshToken)),
       );
-    } catch {
+    } catch (error) {
+      // La transaction a annulé la consommation et l'insertion avant le refus.
+      if (error instanceof SessionExpiredException) {
+        throw error;
+      }
       throw new InternalServerErrorException(INTERNAL_ERROR);
     }
 
     // Le refus doit suivre le commit pour conserver la révocation en cas de rejeu.
     if (!result) {
-      throw new UnauthorizedException(SESSION_EXPIRED);
+      throw new SessionExpiredException();
     }
     return result;
   }

@@ -1,8 +1,129 @@
-#name: CI
+name: CI
 
-#on:
-#  pull_request:
-#    branches: ["**"]
+on:
+  pull_request:
+  push:
+    branches: [dev, prod]
 
-#jobs:
-#  build:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, tests, build (${{ matrix.project }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: backend
+          - project: web
+          - project: mobile
+            test-options: --testTimeout=30000
+    defaults:
+      run:
+        working-directory: project/${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: project/${{ matrix.project }}/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: npm run format:check
+
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: npm run typecheck --if-present
+
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: npm test -- ${{ matrix.test-options }}
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: npm run build --if-present
+
+  postgres:
+    name: Server tests on PostgreSQL 16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: project/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: project/backend/package-lock.json
+
+      - run: npm ci
+      - run: sh test/db/testPostgres.sh
+
+  stack:
+    name: Docker stack (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: database container
+            script: project/database/test/testContainer.sh
+          - name: server container
+            script: project/backend/test/testContainer.sh
+          - name: confirmation email
+            script: project/backend/test/testConfirmationMailpit.sh
+          - name: database, migrations, server
+            script: test/testStack.sh
+          - name: web and server login
+            script: test/testLoginStack.sh
+            needs-browser: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the test browser
+        if: ${{ matrix.needs-browser }}
+        working-directory: project/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - run: sh ${{ matrix.script }}
+
+  result:
+    name: CI
+    if: ${{ always() }}
+    needs: [checks, postgres, stack]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job did not succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

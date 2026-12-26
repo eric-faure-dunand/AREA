@@ -47,7 +47,7 @@ API_UPSTREAM=http://127.0.0.1:8080 npm run dev -- --host 127.0.0.1 --port 8081 -
 
 L'adresse du client doit être exactement `WEB_ORIGIN` (`http://127.0.0.1:8081` dans `docker-compose.mailpit.yml`), sinon la connexion est refusée avec `CSRF_ORIGIN_DENIED`.
 
-Vérifié le 26/12/2026 sur le serveur de `dev` : inscription, adresse et nom déjà pris, compte non confirmé, lien reçu dans Mailpit, confirmation, lien rejoué refusé, mauvais mot de passe, connexion. Les routes `GET /api/me`, `POST /api/auth/token`, `POST /api/auth/logout` et `GET /api/auth/providers` répondent encore `404` : la session n'est pas restaurée après un rechargement, la déconnexion ne révoque rien côté serveur et aucun fournisseur n'est proposé.
+Vérifié le 26/12/2026 sur le serveur de `dev` : inscription, adresse et nom déjà pris, compte non confirmé, lien reçu dans Mailpit, confirmation, lien rejoué refusé, mauvais mot de passe, connexion, session gardée après un rechargement et prolongée sans le cookie d'accès, déconnexion (cookies effacés, ancien cookie refusé). `GET /api/auth/providers` répond encore `404` : aucun fournisseur n'est proposé.
 
 ## Conteneur
 

@@ -9,7 +9,10 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { serviceConnections, users } from "../../db/schema";
-import { CredentialDecryptionError } from "../../src/credentialEncryption/credentialEncryption.service";
+import {
+  CredentialDecryptionError,
+  CredentialEncryptionService,
+} from "../../src/credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsModule } from "../../src/serviceConnections/serviceConnections.module";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
@@ -228,6 +231,49 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
     assert.equal((await findConnection(first)).account, "Autre compte de test");
     assert.deepEqual(await findConnection(first, "discord"), discord);
     assert.deepEqual(await findConnection(second), otherAccount);
+  });
+
+  it("liste les statuts et libellés du seul utilisateur demandé sans clé de chiffrement", async () => {
+    const first = await createUser("liste-premier");
+    const second = await createUser("liste-second");
+    const empty = await createUser("liste-vide");
+    await service.replace(connection(first));
+    await service.replace({
+      ...connection(first, "discord"),
+      status: "reconnect_required",
+      account: null,
+    });
+    await service.replace({
+      ...connection(second),
+      account: "Autre compte",
+    });
+    const withoutKey = new ServiceConnectionsService(
+      database,
+      new CredentialEncryptionService(
+        new ConfigService({
+          TOKEN_ENCRYPTION_KEYS: "",
+          TOKEN_ENCRYPTION_ACTIVE_KEY: "",
+        }),
+      ),
+    );
+
+    const rows = await withoutKey.listByUser(first);
+    assert.deepEqual(
+      rows.sort((a, b) => a.serviceId.localeCompare(b.serviceId)),
+      [
+        { serviceId: "discord", status: "reconnect_required", account: null },
+        { serviceId: "google", status: "connected", account: "Compte de test" },
+      ],
+    );
+    assert.deepEqual(await withoutKey.listByUser(second), [
+      { serviceId: "google", status: "connected", account: "Autre compte" },
+    ]);
+    assert.deepEqual(await withoutKey.listByUser(empty), []);
+    assert.equal((await findConnection(first)).status, "connected");
+    assert.equal(
+      (await findConnection(first, "discord")).status,
+      "reconnect_required",
+    );
   });
 
   it("ne laisse aucun credential en clair dans la table", async () => {

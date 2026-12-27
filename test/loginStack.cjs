@@ -214,6 +214,7 @@ async function verifyRefusals() {
     validationError,
   );
   await verifyProfile(undefined, 401);
+  await verifyPrivateGet("/api/services", undefined, 401, unauthenticated);
   await assertRefused(
     undefined,
     { Origin: origin },
@@ -222,15 +223,24 @@ async function verifyRefusals() {
     logoutPath,
   );
   console.log(
-    "OK : /api/me et /api/auth/logout refusent une requête sans preuve.",
+    "OK : /api/me, /api/services et /api/auth/logout refusent une requête sans preuve.",
   );
   assert.equal(sessionCounts(), "0|0");
   console.log("OK : refus HTTP expurgés, sans cookie ni session persistée.");
 }
 
 async function verifyProfile(accessToken, status) {
+  await verifyPrivateGet(
+    "/api/me",
+    accessToken,
+    status,
+    status === 200 ? publicUser : unauthenticated,
+  );
+}
+
+async function verifyPrivateGet(path, accessToken, status, expected) {
   const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-  const response = await fetch(backend + "/api/me", {
+  const response = await fetch(backend + path, {
     headers,
     signal: AbortSignal.timeout(10_000),
   });
@@ -239,15 +249,13 @@ async function verifyProfile(accessToken, status) {
   if (status === 200) {
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
-  assert.deepEqual(
-    await response.json(),
-    status === 200 ? publicUser : unauthenticated,
-  );
+  assert.deepEqual(await response.json(), expected);
 }
 
 async function verifyRevokedAccess(accessToken) {
   assert.ok(claimsOf(accessToken).exp > Date.now() / 1000);
   await verifyProfile(accessToken, 401);
+  await verifyPrivateGet("/api/services", accessToken, 401, unauthenticated);
 }
 
 async function mobileSession(path, input) {
@@ -383,6 +391,18 @@ async function main() {
   await verifyRefusals();
   const other = await mobileSession(loginPath, credentials);
   await verifyProfile(other.accessToken, 200);
+  const countConnections = "SELECT count(*) FROM service_connections;";
+  assert.equal(database(countConnections), "0");
+  await verifyPrivateGet("/api/services", other.accessToken, 200, [
+    { serviceId: "github", status: "not_connected", account: null },
+    { serviceId: "discord", status: "not_connected", account: null },
+    { serviceId: "google", status: "not_connected", account: null },
+    { serviceId: "instagram", status: "not_connected", account: null },
+    { serviceId: "weather", status: "not_required", account: null },
+    { serviceId: "nasa", status: "not_required", account: null },
+  ]);
+  assert.equal(database(countConnections), "0");
+  console.log("OK : NASA et Open-Meteo sans connexion ni clé de chiffrement.");
   const webTokens = await verifyBrowser({
     origin,
     upstream,

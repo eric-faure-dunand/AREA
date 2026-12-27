@@ -18,6 +18,9 @@ import { SessionAccessTokenService } from "./session/sessionAccessToken.service"
 import { SessionAuthenticationService } from "./session/sessionAuthentication.service";
 import { SessionHttpService } from "./sessionHttp.service";
 
+export { CurrentSession } from "./session/currentSession.decorator";
+export type { SessionIdentity } from "./session/sessionAccessToken.service";
+
 /** Fournit la logique métier des comptes et de l'authentification. */
 @Module({
   imports: [ConfigModule, DatabaseModule, PasswordModule, MailModule],

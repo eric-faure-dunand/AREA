@@ -6,6 +6,8 @@ import {
   CredentialEncryptionService,
 } from "../credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../database/database.service";
+import { SERVICE_AUTHORIZATIONS } from "../serviceAuthorization/serviceAuthorization";
+import { ServiceConnectionDto } from "./dto/serviceConnection.dto";
 
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
@@ -20,6 +22,11 @@ type CredentialField = keyof typeof CREDENTIAL_COLUMNS;
 export type ServiceCredentials = Record<CredentialField, string | null>;
 
 type ConnectionStatus = (typeof serviceConnections.$inferSelect)["status"];
+
+export type ServiceConnectionSummary = Pick<
+  typeof serviceConnections.$inferSelect,
+  "serviceId" | "status" | "account"
+>;
 
 type ReplaceServiceConnectionInput = Pick<
   typeof serviceConnections.$inferInsert,
@@ -86,6 +93,44 @@ export class ServiceConnectionsService {
       }
       throw error;
     }
+  }
+
+  /** Consulte les statuts persistés sans déchiffrer les credentials ni modifier les connexions. */
+  async listByUser(userId: string): Promise<ServiceConnectionSummary[]> {
+    try {
+      return await this.databaseService.db
+        .select({
+          serviceId: serviceConnections.serviceId,
+          status: serviceConnections.status,
+          account: serviceConnections.account,
+        })
+        .from(serviceConnections)
+        .where(eq(serviceConnections.userId, userId));
+    } catch {
+      // Une erreur Drizzle peut contenir l'identifiant du compte.
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+  }
+
+  /** Tant que le catalogue est absent, C2 détermine les services à présenter. */
+  async list(userId: string): Promise<ServiceConnectionDto[]> {
+    const stored = await this.listByUser(userId);
+    const byService = new Map(stored.map((row) => [row.serviceId, row]));
+
+    return Object.entries(SERVICE_AUTHORIZATIONS).map(
+      ([serviceId, authorization]) => {
+        const row = byService.get(serviceId);
+        const status =
+          authorization.connection === "none"
+            ? "not_required"
+            : (row?.status ?? "not_connected");
+        return {
+          serviceId,
+          status,
+          account: status === "connected" ? (row?.account ?? null) : null,
+        };
+      },
+    );
   }
 
   private encryptCredentials(

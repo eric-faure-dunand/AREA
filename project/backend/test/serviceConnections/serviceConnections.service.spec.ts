@@ -5,7 +5,7 @@ import { describe, it, mock } from "node:test";
 import { InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
-import { DrizzleQueryError, SQL } from "drizzle-orm";
+import { DrizzleQueryError, eq, SQL } from "drizzle-orm";
 import { serviceConnections } from "../../db/schema";
 import {
   CredentialDecryptionError,
@@ -81,6 +81,7 @@ async function setup() {
     values,
     onConflictDoUpdate,
     returning,
+    select,
     selectWhere,
     set,
     service: moduleRef.get(ServiceConnectionsService),
@@ -200,6 +201,98 @@ describe("ServiceConnectionsService.replace", () => {
       InternalServerErrorException,
     );
     assert.equal(insert.mock.callCount(), 0);
+  });
+});
+
+describe("ServiceConnectionsService.listByUser", () => {
+  it("sélectionne uniquement les trois champs du compte en une requête", async (context) => {
+    const { moduleRef, service, select, selectWhere, encryption, set } =
+      await setup();
+    context.after(() => moduleRef.close());
+    const decrypt = context.mock.method(encryption, "decrypt");
+
+    assert.deepEqual(await service.listByUser(INPUT.userId), []);
+    assert.equal(select.mock.callCount(), 1);
+    assert.deepEqual(select.mock.calls[0].arguments, [
+      {
+        serviceId: serviceConnections.serviceId,
+        status: serviceConnections.status,
+        account: serviceConnections.account,
+      },
+    ]);
+    assert.equal(selectWhere.mock.callCount(), 1);
+    assert.deepEqual(
+      selectWhere.mock.calls[0].arguments[0],
+      eq(serviceConnections.userId, INPUT.userId),
+    );
+    assert.equal(decrypt.mock.callCount(), 0);
+    assert.equal(set.mock.callCount(), 0);
+  });
+
+  it("expurge la requête et ses paramètres en cas d'échec de lecture", async (context) => {
+    const { moduleRef, service, selectWhere } = await setup();
+    context.after(() => moduleRef.close());
+    const query =
+      "SELECT service_id FROM service_connections WHERE user_id = $1";
+    selectWhere.mock.mockImplementationOnce(() =>
+      Promise.reject(
+        new DrizzleQueryError(query, [INPUT.userId], new Error(WEBHOOK)),
+      ),
+    );
+
+    await assert.rejects(service.listByUser(INPUT.userId), (error: unknown) => {
+      assert.ok(error instanceof InternalServerErrorException);
+      assert.deepEqual(error.getResponse(), {
+        code: "INTERNAL_ERROR",
+        message: "Internal error",
+      });
+      assert.equal(error.cause, undefined);
+      for (const detail of [query, INPUT.userId, WEBHOOK]) {
+        assert.equal(String(error).includes(detail), false);
+      }
+      return true;
+    });
+  });
+});
+
+describe("ServiceConnectionsService.list", () => {
+  it("ignore les lignes hors catalogue et les connexions inutiles", async (context) => {
+    const { moduleRef, service } = await setup();
+    context.after(() => moduleRef.close());
+    const read = context.mock.method(service, "listByUser", () =>
+      Promise.resolve([
+        { serviceId: "ancien", status: "connected", account: "Ancien compte" },
+        { serviceId: "nasa", status: "connected", account: "Compte de test" },
+        {
+          serviceId: "weather",
+          status: "reconnect_required",
+          account: "Ancien compte",
+        },
+        { serviceId: "github", status: "connected", account: null },
+      ]),
+    );
+
+    const rows = await service.list(INPUT.userId);
+    assert.equal(read.mock.callCount(), 1);
+    assert.deepEqual(read.mock.calls[0].arguments, [INPUT.userId]);
+    assert.equal(
+      rows.some(({ serviceId }) => serviceId === "ancien"),
+      false,
+    );
+    for (const id of ["nasa", "weather"]) {
+      assert.deepEqual(
+        rows.find(({ serviceId }) => serviceId === id),
+        { serviceId: id, status: "not_required", account: null },
+      );
+    }
+    assert.deepEqual(
+      rows.find(({ serviceId }) => serviceId === "github"),
+      {
+        serviceId: "github",
+        status: "connected",
+        account: null,
+      },
+    );
   });
 });
 

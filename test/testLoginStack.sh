@@ -13,6 +13,8 @@ export WEB_ORIGIN="https://127.0.0.1:$LOGIN_STACK_TLS_PORT"
 export DB_ADMIN_PASSWORD="login-test-admin" DB_SERVER_PASSWORD="login-test-server"
 export SMTP_HOST="" SMTP_PORT="" SMTP_SECURE=false SMTP_REQUIRE_TLS=false
 export SMTP_USER="" SMTP_PASSWORD="" MAIL_FROM=""
+# La liste des services doit rester consultable sans clé de chiffrement.
+export TOKEN_ENCRYPTION_KEYS="" TOKEN_ENCRYPTION_ACTIVE_KEY=""
 SESSION_SIGNING_KEY=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')
 export SESSION_SIGNING_KEY
 

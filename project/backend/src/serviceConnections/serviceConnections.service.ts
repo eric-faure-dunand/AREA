@@ -21,6 +21,11 @@ export type ServiceCredentials = Record<CredentialField, string | null>;
 
 type ConnectionStatus = (typeof serviceConnections.$inferSelect)["status"];
 
+export type ServiceConnectionSummary = Pick<
+  typeof serviceConnections.$inferSelect,
+  "serviceId" | "status" | "account"
+>;
+
 type ReplaceServiceConnectionInput = Pick<
   typeof serviceConnections.$inferInsert,
   "userId" | "serviceId" | "scopes" | "expiresAt" | "status" | "account"
@@ -85,6 +90,23 @@ export class ServiceConnectionsService {
         await this.markReconnectRequired(userId, serviceId);
       }
       throw error;
+    }
+  }
+
+  /** Consulte les statuts persistés sans déchiffrer les credentials ni modifier les connexions. */
+  async listByUser(userId: string): Promise<ServiceConnectionSummary[]> {
+    try {
+      return await this.databaseService.db
+        .select({
+          serviceId: serviceConnections.serviceId,
+          status: serviceConnections.status,
+          account: serviceConnections.account,
+        })
+        .from(serviceConnections)
+        .where(eq(serviceConnections.userId, userId));
+    } catch {
+      // Une erreur Drizzle peut contenir l'identifiant du compte.
+      throw new InternalServerErrorException(INTERNAL_ERROR);
     }
   }
 

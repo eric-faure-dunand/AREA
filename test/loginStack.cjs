@@ -391,6 +391,8 @@ async function main() {
   await verifyRefusals();
   const other = await mobileSession(loginPath, credentials);
   await verifyProfile(other.accessToken, 200);
+  const countConnections = "SELECT count(*) FROM service_connections;";
+  assert.equal(database(countConnections), "0");
   await verifyPrivateGet("/api/services", other.accessToken, 200, [
     { serviceId: "github", status: "not_connected", account: null },
     { serviceId: "discord", status: "not_connected", account: null },
@@ -399,6 +401,8 @@ async function main() {
     { serviceId: "weather", status: "not_required", account: null },
     { serviceId: "nasa", status: "not_required", account: null },
   ]);
+  assert.equal(database(countConnections), "0");
+  console.log("OK : NASA et Open-Meteo sans connexion ni clé de chiffrement.");
   const webTokens = await verifyBrowser({
     origin,
     upstream,

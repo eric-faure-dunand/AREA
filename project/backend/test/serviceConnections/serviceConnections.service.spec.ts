@@ -263,6 +263,11 @@ describe("ServiceConnectionsService.list", () => {
       Promise.resolve([
         { serviceId: "ancien", status: "connected", account: "Ancien compte" },
         { serviceId: "nasa", status: "connected", account: "Compte de test" },
+        {
+          serviceId: "weather",
+          status: "reconnect_required",
+          account: "Ancien compte",
+        },
         { serviceId: "github", status: "connected", account: null },
       ]),
     );
@@ -274,14 +279,12 @@ describe("ServiceConnectionsService.list", () => {
       rows.some(({ serviceId }) => serviceId === "ancien"),
       false,
     );
-    assert.deepEqual(
-      rows.find(({ serviceId }) => serviceId === "nasa"),
-      {
-        serviceId: "nasa",
-        status: "not_required",
-        account: null,
-      },
-    );
+    for (const id of ["nasa", "weather"]) {
+      assert.deepEqual(
+        rows.find(({ serviceId }) => serviceId === id),
+        { serviceId: id, status: "not_required", account: null },
+      );
+    }
     assert.deepEqual(
       rows.find(({ serviceId }) => serviceId === "github"),
       {

@@ -232,6 +232,55 @@ valeurs, la concurrence et l’isolation entre comptes et services. La
 réapplication de la migration a conservé les données et le journal Drizzle.
 Les tests de persistance utilisent des credentials fictifs.
 
+### Liste des services et état de connexion (C7 et C10)
+
+`GET /api/services` est une route privée protégée par le garde U8.
+Le client envoie le cookie `area_session` ou un Bearer dans
+`Authorization`. Le serveur détermine le compte à partir de la session
+active. Un refresh seul ne suffit pas. La réponse `200` porte
+`Cache-Control: no-store` et contient un tableau de
+`{ serviceId, status, account }` conforme à l'[OpenAPI](openapi.yaml).
+
+| Statut               | Signification                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| `connected`          | Une connexion est enregistrée. `account` contient son libellé s'il existe, sinon `null`. |
+| `not_connected`      | Le service exige OAuth2 et le compte n'a aucune ligne pour ce service.                   |
+| `reconnect_required` | La connexion enregistrée demande une nouvelle autorisation.                              |
+| `not_required`       | Le service ne demande aucune autorisation de l'utilisateur.                              |
+
+Pour les trois derniers statuts, `account` vaut `null`. Une preuve absente,
+invalide, expirée ou révoquée donne `401 UNAUTHENTICATED`. Un mélange de
+transports donne `400 VALIDATION_ERROR` et un échec technique
+`500 INTERNAL_ERROR`.
+
+La liste repose provisoirement sur les [métadonnées C2](src/serviceAuthorization/serviceAuthorization.ts)
+pour les six identifiants. `listByUser()` lit uniquement `serviceId`,
+`status` et `account` en une requête filtrée par compte. La consultation
+ne déchiffre aucun credential, ne modifie aucun statut et ne contacte
+aucun fournisseur. Le statut enregistré ne garantit donc pas que
+l'autorisation est encore utilisable.
+
+NASA (`nasa`) et Open-Meteo (`weather`) renvoient `not_required` même
+sur un compte sans connexion. La liste ne nécessite aucune clé NASA.
+L'appel à NASA par le futur connecteur utilisera une clé du serveur.
+Open-Meteo ne requiert aucune clé. Depuis la racine, `sh test/testLoginStack.sh`
+contrôle ces statuts sans clé de chiffrement et vérifie que la table
+`service_connections` reste vide avant et après la lecture.
+
+Le [plan des connexions](../../doc/Backend/tasks/SERVICE_SUBSCRIPTION_TASKS.md)
+et le [plan des connecteurs](../../doc/Backend/tasks/CONNECTOR.md) précisent
+le travail restant.
+
+- **C7** — Aligner les identifiants sur le registre CX-1 et le catalogue
+  `/about.json` de CX-2. Raccorder `POST /api/services/{serviceId}/connect`
+  au flux OAuth2 C5 et au ticket C6. La déconnexion reste à coordonner
+  avec C16. Le [contrat client](../../doc/Frontend/WEB_API_NEEDS.md#5-services-de-lutilisateur)
+  la prévoit au Final et l'OpenAPI serveur ne décrit pas encore ce `DELETE`.
+- **C10** — Vérifier l'exécution d'un workflow avec chacun des deux
+  services sans connexion préalable, une fois les connecteurs et le
+  moteur disponibles. La disponibilité opérationnelle des connecteurs
+  reste à vérifier lors de ces essais.
+
 ## Boîte mail de développement
 
 Mailpit capture les messages de test localement. Depuis la racine du dépôt,
@@ -712,7 +761,7 @@ restent à corriger lors de la régénération du contrat.
 
 #### Résultats Docker observés le 26/12/2026
 
-Le script `sh test/testLoginStack.sh` vérifie les deux routes privées
+Le script `sh test/testLoginStack.sh` vérifiait alors les deux routes privées
 implémentées, `GET /api/me` et `POST /api/auth/logout`. Sans preuve,
 les deux renvoient `401 UNAUTHENTICATED`. La requête de déconnexion
 web utilise l'origine autorisée pour isoler le contrôle des preuves.

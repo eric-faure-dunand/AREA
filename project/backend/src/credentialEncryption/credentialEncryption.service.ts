@@ -55,13 +55,7 @@ export class CredentialEncryptionService {
   constructor(private readonly config: ConfigService) {}
 
   encrypt(plaintext: string, context: CredentialContext): string {
-    const keys = this.readKeys();
-    const activeKeyId = this.config.get<unknown>("TOKEN_ENCRYPTION_ACTIVE_KEY");
-    const key =
-      typeof activeKeyId === "string" ? keys.get(activeKeyId) : undefined;
-    if (typeof activeKeyId !== "string" || key === undefined) {
-      throw new InternalServerErrorException(INTERNAL_ERROR);
-    }
+    const { id: activeKeyId, key } = this.readActiveKey();
     const nonce = randomBytes(NONCE_BYTES);
     const cipher = createCipheriv(ALGORITHM, key, nonce, {
       authTagLength: TAG_BYTES,
@@ -78,6 +72,11 @@ export class CredentialEncryptionService {
       ciphertext.toString("base64url"),
       cipher.getAuthTag().toString("base64url"),
     ].join(":");
+  }
+
+  usesActiveKey(stored: string): boolean {
+    const [version, keyId] = stored.split(":");
+    return version === FORMAT_VERSION && keyId === this.readActiveKey().id;
   }
 
   decrypt(stored: string, context: CredentialContext): string {
@@ -112,6 +111,15 @@ export class CredentialEncryptionService {
     } catch {
       throw new CredentialDecryptionError();
     }
+  }
+
+  private readActiveKey(): { id: string; key: Buffer } {
+    const id = this.config.get<unknown>("TOKEN_ENCRYPTION_ACTIVE_KEY");
+    const key = typeof id === "string" ? this.readKeys().get(id) : undefined;
+    if (typeof id !== "string" || key === undefined) {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+    return { id, key };
   }
 
   private readKeys(): Map<string, Buffer> {

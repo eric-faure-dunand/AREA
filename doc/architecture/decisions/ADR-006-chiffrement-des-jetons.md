@@ -63,8 +63,8 @@ base.
 - L'équipe gère la clé : sa perte rend les credentials illisibles et les
   utilisateurs doivent reconnecter leurs services ; sa fuite avec un dump les
   expose.
-- La rotation demande une commande de rechiffrement (SC-5) ; d'ici là,
-  l'ancienne clé reste dans la liste.
+- La rotation demande de rechiffrer les anciennes valeurs
+  (`npm run credentials:rotate`) avant de retirer l'ancienne clé.
 - Les credentials ne sont plus interrogeables par leur valeur en SQL, ce dont
   le produit n'a pas besoin.
 - C5 appelle `replace()` avec les valeurs reçues du fournisseur, sans

@@ -17,6 +17,9 @@ import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsModule } from "../../src/serviceConnections/serviceConnections.module";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
 
+const FIRST_KEY = `k1:${randomBytes(32).toString("base64url")}`;
+const SECOND_KEY = `k2:${randomBytes(32).toString("base64url")}`;
+
 type ReplaceInput = Parameters<ServiceConnectionsService["replace"]>[0];
 
 function connection(userId: string, serviceId = "google"): ReplaceInput {
@@ -60,7 +63,7 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
       .useValue(
         new ConfigService({
           DATABASE_URL: url.href,
-          TOKEN_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64url")}`,
+          TOKEN_ENCRYPTION_KEYS: FIRST_KEY,
           TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
         }),
       )
@@ -309,5 +312,78 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
       CredentialDecryptionError,
     );
     assert.equal((await findConnection(userId)).status, "reconnect_required");
+  });
+
+  function serviceWithKeys(keys: string, activeKey: string) {
+    return new ServiceConnectionsService(
+      database,
+      new CredentialEncryptionService(
+        new ConfigService({
+          TOKEN_ENCRYPTION_KEYS: keys,
+          TOKEN_ENCRYPTION_ACTIVE_KEY: activeKey,
+        }),
+      ),
+    );
+  }
+
+  it("rechiffre avec la clé active, puis se passe de l'ancienne clé", async () => {
+    await database.db.delete(serviceConnections);
+    const userId = await createUser("rotation");
+    const old = connection(userId);
+    const recent = connection(userId, "discord");
+    const rotating = serviceWithKeys(`${SECOND_KEY},${FIRST_KEY}`, "k2");
+    await service.replace(old);
+    await rotating.replace(recent);
+    const oldRow = await findConnection(userId);
+    const recentRow = await findConnection(userId, "discord");
+
+    assert.deepEqual(await rotating.reencryptAll(), {
+      reencrypted: 1,
+      upToDate: 1,
+      unreadable: 0,
+    });
+    const rotatedRow = await findConnection(userId);
+    assert.match(rotatedRow.accessTokenEncrypted ?? "", /^v1:k2:/);
+    assert.match(rotatedRow.refreshTokenEncrypted ?? "", /^v1:k2:/);
+    assert.match(rotatedRow.webhookUrlEncrypted ?? "", /^v1:k2:/);
+    assert.deepEqual(
+      {
+        ...rotatedRow,
+        accessTokenEncrypted: oldRow.accessTokenEncrypted,
+        refreshTokenEncrypted: oldRow.refreshTokenEncrypted,
+        webhookUrlEncrypted: oldRow.webhookUrlEncrypted,
+      },
+      oldRow,
+    );
+    assert.deepEqual(await findConnection(userId, "discord"), recentRow);
+
+    const withoutOldKey = serviceWithKeys(SECOND_KEY, "k2");
+    assert.deepEqual(
+      (await withoutOldKey.find(userId, "google"))?.credentials,
+      old.credentials,
+    );
+    assert.deepEqual(await rotating.reencryptAll(), {
+      reencrypted: 0,
+      upToDate: 2,
+      unreadable: 0,
+    });
+  });
+
+  it("signale les credentials illisibles sans les modifier", async () => {
+    await database.db.delete(serviceConnections);
+    const userId = await createUser("rotation-sans-ancienne-cle");
+    await service.replace(connection(userId));
+    const before = await findConnection(userId);
+
+    assert.deepEqual(await serviceWithKeys(SECOND_KEY, "k2").reencryptAll(), {
+      reencrypted: 0,
+      upToDate: 0,
+      unreadable: 1,
+    });
+    assert.deepEqual(await findConnection(userId), before);
+    await assert.rejects(
+      serviceWithKeys(SECOND_KEY, "k3").reencryptAll(),
+      InternalServerErrorException,
+    );
   });
 });

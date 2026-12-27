@@ -212,10 +212,25 @@ vers une autre ligne ou une autre colonne est refusée. Si une valeur ne se
 déchiffre pas, `find()` passe la connexion à `reconnect_required` et lève
 `CredentialDecryptionError`, sans valeur ni chiffré dans le message.
 
-Pour changer de clé, ajouter la nouvelle en tête de `TOKEN_ENCRYPTION_KEYS`,
-la déclarer dans `TOKEN_ENCRYPTION_ACTIVE_KEY` et garder l’ancienne tant que
-des valeurs l’utilisent. Le rechiffrement des anciennes valeurs est la tâche
-SC-5.
+Pour changer de clé :
+
+1. Dans `.env`, ajouter la nouvelle clé à `TOKEN_ENCRYPTION_KEYS` sans retirer
+   l’ancienne, et la déclarer dans `TOKEN_ENCRYPTION_ACTIVE_KEY`.
+2. Redémarrer le serveur : `docker compose up -d server`. Les nouvelles valeurs
+   utilisent la nouvelle clé, les anciennes restent lisibles.
+3. Rechiffrer les anciennes valeurs :
+   `docker compose run --rm --no-deps server npm run credentials:rotate`.
+4. Si la commande réussit, retirer l’ancienne clé de `TOKEN_ENCRYPTION_KEYS`
+   et redémarrer le serveur.
+
+La commande affiche le nombre de connexions rechiffrées, déjà à jour et
+illisibles. Chaque connexion est traitée dans sa propre transaction : la
+commande peut être relancée après une interruption. Elle ne modifie pas une
+connexion illisible (clé absente ou valeur altérée) et se termine alors en
+erreur : garder l’ancienne clé et chercher la cause avant de la retirer.
+
+`sh test/testSecCrypto.sh`, depuis la racine, montre le dump avant et après
+chiffrement, le refus d’une valeur altérée et une rotation complète.
 
 Sur PostgreSQL 16, les tests de `serviceConnections.integration.ts` vérifient
 qu’aucun credential n’apparaît en clair dans `SELECT * FROM

@@ -7,13 +7,13 @@
 
 ## 1. Critères et avancement
 
-| Critère (catalogue) | Tâches | État au 26/12 |
+| Critère (catalogue) | Tâches | État au 27/12 |
 |---|---|---|
-| c1. Montrer ce qu'un dump exposait avant le chiffrement et identifier les données sensibles | SC-1 | Inventaire fait (section 2) ; dump « avant » à produire (section 4) |
+| c1. Montrer ce qu'un dump exposait avant le chiffrement et identifier les données sensibles | SC-1 | Fait : inventaire (section 2), dump avant et après (section 4) |
 | c2. Credentials tiers chiffrés avec un chiffrement authentifié, chiffré lisible en base | SC-2, SC-3 | Fait : AES-256-GCM dans la persistance (C8) |
 | c3. Clé hors du code, du dépôt et de la base, approvisionnement documenté | SC-4 | Fait : variables d'environnement, [README du serveur](../../project/backend/README.md#chiffrement-des-credentials-c8) |
-| c4. Aucun credential, en clair ou chiffré, dans les journaux d'un run complet | SC-7 | Final, après le moteur |
-| c5. Rotation de clé documentée, sort des données chiffrées avec l'ancienne clé | SC-5 | Plusieurs clés acceptées ; commande de rechiffrement à faire |
+| c4. Aucun credential, en clair ou chiffré, dans les journaux d'un run complet | SC-7 | Vérifié sur le stockage et la rotation ; run complet à vérifier après le moteur |
+| c5. Rotation de clé documentée, sort des données chiffrées avec l'ancienne clé | SC-5 | Fait : procédure et commande dans le [README du serveur](../../project/backend/README.md#chiffrement-des-credentials-c8) |
 | c6. Credential altéré détecté et refusé quand l'évaluateur modifie un octet | SC-6 | Fait : testé en unitaire et sur PostgreSQL |
 
 ## 2. SC-1 : inventaire des données sensibles
@@ -43,16 +43,52 @@ Résumé de l'[ADR-006](../architecture/decisions/ADR-006-chiffrement-des-jetons
 
 ## 4. Note de preuve (format « Security Evidence »)
 
-| Rubrique | Contenu |
+Une seule commande rejoue toute la preuve, depuis la racine, avec Docker et Node.js. Elle utilise sa propre stack et des données factices, puis supprime tout :
+
+```sh
+sh test/testSecCrypto.sh
+```
+
+### Affirmation
+
+Un dump de la base ne révèle aucun credential tiers utilisable, et un credential modifié en base est refusé.
+
+### Scénario d'attaque
+
+L'attaquant obtient un dump de PostgreSQL : sauvegarde volée ou accès en lecture à la base. Il cherche les jetons OAuth et les webhooks de `service_connections`. Sans protection, il peut agir sur les comptes tiers des utilisateurs, hors d'AREA.
+
+### Observation sans protection
+
+Étape 1 du script : le jeton est écrit tel quel dans la colonne, puis la table est exportée avec `pg_dump`. Le 27/12, le jeton est lisible (extrait) :
+
+```sql
+INSERT INTO public.service_connections (…, access_token_encrypted, …)
+VALUES (…, 'jeton-factice-ya29-visible-dans-un-dump', …);
+```
+
+Cet état est reproduit en SQL : la table a été créée avant le chiffrement (C4), mais aucun vrai jeton n'y a été enregistré en clair.
+
+### Protection
+
+Chiffrement authentifié AES-256-GCM dans [credentialEncryption.service.ts](../../project/backend/src/credentialEncryption/credentialEncryption.service.ts), appelé par `ServiceConnectionsService`, seul accès à la table. La clé vient de l'environnement, jamais de la base.
+
+### Vérification
+
+La même attaque, rejouée sur le serveur protégé le 27/12 :
+
+| Étape du script | Résultat observé |
 |---|---|
-| Feature | SEC-CRYPTO |
-| Affirmation | Un dump de la base ne révèle aucun credential tiers utilisable, et un credential modifié en base est refusé |
-| Scénario d'attaque | L'attaquant obtient un dump de PostgreSQL (sauvegarde volée, accès en lecture à la base). Cible : `service_connections`. Impact sans protection : accès aux comptes tiers des utilisateurs |
-| Reproduction | `sh test/db/testPostgres.sh` dans `project/backend` : le test « ne laisse aucun credential en clair dans la table » lit `SELECT * FROM service_connections`, le test « refuse un credential altéré en base » modifie un octet du chiffré |
-| Preuve observée | Le 26/12 : aucune valeur écrite dans le résultat de la requête, seulement `v1:k1:…` ; l'octet modifié est refusé et la connexion passe à `reconnect_required` |
-| Protection | Chiffrement authentifié dans [credentialEncryption.service.ts](../../project/backend/src/credentialEncryption/credentialEncryption.service.ts), clé hors base |
-| À compléter | Dump « avant » sur la stack Docker Compose avec un credential factice (c1), journaux d'un run complet (c4), commande de rechiffrement (c5) |
-| Limites | Un attaquant qui obtient le dump **et** la clé lit les credentials ; un serveur compromis en cours d'exécution les voit déchiffrés ; les métadonnées (service connecté, dates, portées, libellé du compte) restent lisibles |
+| 2. Même jeton enregistré par le serveur, même `pg_dump` | Le dump contient `v1:k1:…`, le jeton n'y est plus ; le serveur le relit |
+| 3. Un octet du chiffré modifié en base | `CredentialDecryptionError`, la connexion passe à `reconnect_required` |
+| 4. Nouvelle clé `k2`, rechiffrement, retrait de `k1` | Le dump contient `v1:k2:…` ; le jeton est relu avec `k2` seule |
+| Journaux du serveur et de la base pendant le script | Ni jeton, ni chiffré, ni clé |
+
+### Limites
+
+- Un attaquant qui obtient le dump **et** la clé lit les credentials. Un ancien dump reste lisible avec l'ancienne clé, même après une rotation.
+- Un serveur compromis en cours d'exécution voit les credentials déchiffrés.
+- Le service connecté, les dates, les portées et le libellé du compte restent lisibles dans le dump.
+- Les journaux d'un run complet d'AREA (c4) restent à vérifier : le moteur n'est pas livré.
 
 ## 5. Dépendances
 

@@ -106,11 +106,11 @@ Si AI-NODE est jugée trop difficile après le premier cycle : remplacer le coup
 
 | Membre | Feature(s) | Points | Question architecturale candidate |
 |---|---|---|---|
-| _[nom]_ | AI-NODE | 3 | Comment isoler le fournisseur de modèle derrière une abstraction sans casser les key paths ? |
-| _[nom]_ | AI-EVAL + ENG-ADR | 3 | Quelle métrique et quel jeu de données prouvent un comportement, et comment garder une trace des décisions ? |
-| _[nom]_ | ENG-RETRY | 2 | Comment garantir qu'une REAction n'est jamais exécutée deux fois lors d'une reprise ? |
-| _[nom]_ | SEC-CRYPTO | 2 | Où vit la clé et que se passe-t-il pendant une rotation ? |
-| _[nom]_ | SYS-BACKUP | 2 | Quel pire cas de perte de données accepte-t-on, et comment le prouver ? |
+| Eric | AI-NODE | 3 | Comment isoler le fournisseur de modèle derrière une abstraction sans casser les key paths ? |
+| Soha | AI-EVAL + ENG-ADR | 3 | Quelle métrique et quel jeu de données prouvent un comportement, et comment garder une trace des décisions ? |
+| Ana | ENG-RETRY | 2 | Comment garantir qu'une REAction n'est jamais exécutée deux fois lors d'une reprise ? |
+| Florent | SEC-CRYPTO | 2 | Où vit la clé et que se passe-t-il pendant une rotation ? |
+| Hilal | SYS-BACKUP | 2 | Quel pire cas de perte de données accepte-t-on, et comment le prouver ? |
 
 Chaque membre conserve aussi sa part de la base commune (serveur, web, mobile). Le sujet demande qu'au moins une question significative soit identifiée par chaque membre au Plan ; ces pistes sont à reformuler par leurs responsables.
 
@@ -137,3 +137,46 @@ Cible : **6 points** engagés sur 3 features, pour 4 requis. Si AI-NODE est en r
 - Une feature n'est livrée que si **tous ses critères d'acceptation** sont observables. Une feature inachevée ne rapporte pas ses points, mais nourrit le post-mortem et la défense.
 - Si une feature se révèle nettement plus difficile que prévu, **prévenir le local manager au plus vite**, tant que la sélection peut encore changer, et le consigner dans le post-mortem.
 - Chaque critère d'acceptation est relié à une tâche du backlog (label `feature:<ID>`) et à l'endroit où il peut être observé (document `docs/features.md`).
+
+## 8. Décision : garder la sélection
+
+**Décision ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)) : la sélection est gardée telle quelle.** Les 6 features, leurs 12 points et leurs responsables ne changent pas.
+
+### 8.1 Sur quoi repose la décision
+
+| Élément | Source |
+|---|---|
+| AI-NODE est **plus difficile que prévu** : le moteur de workflow dont elle dépend n'est pas livré ([#119](https://github.com/eric-faure-dunand/AREA/issues/119), [#120](https://github.com/eric-faure-dunand/AREA/issues/120), [#128](https://github.com/eric-faure-dunand/AREA/issues/128)) ; les autres features sont conformes ou pas encore mesurables | [MVP_FEATURES.md §7](MVP_FEATURES.md#7-difficulté-constatée) ([#146](https://github.com/eric-faure-dunand/AREA/issues/146)) |
+| Le local manager, prévenu le 16/12/2026, conseille de **garder la sélection** et de la redécider si le retard persiste | [MVP_FEATURES.md §8](MVP_FEATURES.md#8-information-du-local-manager) ([#147](https://github.com/eric-faure-dunand/AREA/issues/147)) |
+| La sélection ne se révise qu'**une seule fois**, au Milestone 2 | Section 7 |
+
+### 8.2 Pourquoi la garder
+
+| Option | Pour | Contre | Retenue |
+|---|---|---|---|
+| **Garder la sélection** | La difficulté d'AI-NODE vient surtout d'un **prérequis en retard** (le moteur), pas de la feature elle-même ; une fois le moteur livré, elle redevient réalisable. Le seul droit de révision reste disponible | AI-NODE et AI-EVAL restent liées : un échec d'AI-NODE coûte 5 points | **Oui** |
+| Appliquer le plan B maintenant | Retire le risque principal | Utilise le seul droit de révision sur une difficulté qui peut se résorber ; les features de remplacement ne sont pas commencées non plus et ont leur propre coût d'entrée | Non |
+
+### 8.3 Vérification des règles
+
+| Règle ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)) | État |
+|---|---|
+| Au moins 10 points | **12 points** (inchangé) |
+| Chaque feature a sa raison d'apprentissage et son responsable | Raisons en section 2, responsables en section 5 ; aucune nouvelle feature |
+| Répartition équitable entre les 5 membres | 3, 3, 2, 2, 2 points (section 5) |
+
+### 8.4 Condition pour appliquer le plan B
+
+À la revue du Milestone 2 (MVP), si les critères d'AI-NODE engagés au MVP (c1, c3, c8 dans [MVP_FEATURES.md §6](MVP_FEATURES.md#6-critères-visés-au-mvp)) ne sont pas observables, l'équipe applique le [plan B](#plan-b-révision-autorisée-une-seule-fois-au-milestone-2). C'est alors l'unique révision. Elle devra :
+
+- garder **au moins 10 points** ;
+- donner à chaque nouvelle feature **sa raison d'apprentissage** (même forme que la section 2) et **son responsable** ;
+- rendre les points d'AI-NODE et d'AI-EVAL à **Eric et Soha**, pour que la répartition reste à 3, 3, 2, 2, 2 ;
+- être consignée dans un ADR et dans l'analyse des changements ([MVP_PLAN_REVIEW.md](../management/MVP_PLAN_REVIEW.md)).
+
+### 8.5 Ce qu'il faut pour que la décision tienne
+
+- Livrer le moteur en priorité : [#119](https://github.com/eric-faure-dunand/AREA/issues/119), [#120](https://github.com/eric-faure-dunand/AREA/issues/120), [#128](https://github.com/eric-faure-dunand/AREA/issues/128).
+- Continuer SEC-CRYPTO comme feature de secours pour le MVP ([MVP_FEATURES.md §4](MVP_FEATURES.md#4-plan-de-secours)).
+- Reprendre la décision et son résultat dans le post-mortem ([#294](https://github.com/eric-faure-dunand/AREA/issues/294)).
+

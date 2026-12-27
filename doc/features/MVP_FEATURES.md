@@ -141,7 +141,7 @@ Pour chaque feature, l'effort constaté est comparé à sa catégorie (1, 2 ou 3
 - **AI-NODE porte 3 des 6 points engagés au MVP.** Sans elle, il ne reste que 3 points (ENG-ADR et SYS-BACKUP), sous le seuil de 4 ([section 4](#4-plan-de-secours)).
 - **La revue de risque prévue à la fin du Sprint 2 (X-2) est dépassée** : ce relevé en tient lieu.
 - **Le secours prévu est fragile.** SEC-CRYPTO n'est pas commencée et dépend du stockage des jetons OAuth (C4, C5), lui aussi pas encore livré. La limite notée en section 4 s'applique : si AI-NODE et le stockage OAuth sont en retard en même temps, le secours ne suffit pas.
-- **Suites :** le local manager a été prévenu le 16/12/2026 et conseille de garder la sélection ([section 8](#8-information-du-local-manager), [#147](https://github.com/eric-faure-dunand/AREA/issues/147)). La décision de garder ou de modifier la sélection reste à prendre ([#148](https://github.com/eric-faure-dunand/AREA/issues/148)).
+- **Suites :** le local manager a été prévenu le 16/12/2026 et conseille de garder la sélection ([section 8](#8-information-du-local-manager), [#147](https://github.com/eric-faure-dunand/AREA/issues/147)). L'équipe a décidé de garder la sélection ([FEATURE_SELECTION.md §8](FEATURE_SELECTION.md#8-décision--garder-la-sélection), [#148](https://github.com/eric-faure-dunand/AREA/issues/148)).
 - **AI-EVAL dépend d'AI-NODE** : son retard suit celui d'AI-NODE.
 
 ## 8. Information du local manager
@@ -163,7 +163,7 @@ La sélection ne se révise qu'**une seule fois, au Milestone 2** ([FEATURE_SELE
 
 ### 8.3 Réponse
 
-**Garder la sélection** : continuer AI-NODE, et la redécider au Milestone 2 si le retard persiste. Cette réponse sert d'entrée à [#148](https://github.com/eric-faure-dunand/AREA/issues/148).
+**Garder la sélection** : continuer AI-NODE, et la redécider au Milestone 2 si le retard persiste. L'équipe a suivi cet avis : la sélection est gardée ([FEATURE_SELECTION.md §8](FEATURE_SELECTION.md#8-décision--garder-la-sélection), [#148](https://github.com/eric-faure-dunand/AREA/issues/148)).
 
 ### 8.4 Journal
 

@@ -2,7 +2,7 @@
 
 Ce document décrit les CI prévues pour le projet : ce qu'elles vérifient, quand elles passent au vert, et leur effet sur les pull requests.
 
-> **État : à mettre en place.** Il n'existe pour l'instant qu'un squelette commenté, [Build.yml](../../.github/workflows/Build.yml) (déclenché sur les PR, quelle que soit la branche cible). Les autres workflows déjà en place (notifications Discord, mirroring) sont décrits dans [Workflows.md](Workflows.md).
+> **État : écrite, pas encore obligatoire.** La CI commune est dans [Build.yml](../../.github/workflows/Build.yml). Il reste à la rendre bloquante sur `dev` et `prod` ([Reste à faire](#reste-à-faire)).
 
 ## Sommaire
 
@@ -14,28 +14,38 @@ Ce document décrit les CI prévues pour le projet : ce qu'elles vérifient, qua
 
 ## Vue d'ensemble
 
-| CI | Ce qu'elle vérifie | Passe au vert si | État |
-| -- | ------------------ | ---------------- | ---- |
-| **CI de lancement** | Les 3 livrables démarrent correctement via leur Docker | Les 3 livrables se lancent **sans erreur** | À faire |
-| **CI de test** | Les tests unitaires et fonctionnels des 3 livrables | **Tous** les tests passent **sans erreur** | À faire |
+| Workflow | Quand | Ce qu'il vérifie |
+| -- | -- | -- |
+| **CI** ([Build.yml](../../.github/workflows/Build.yml)) | Chaque PR, et chaque push sur `dev` et `prod` | CI de test et CI de lancement ci-dessous |
+| **Web client** ([web.yml](../../.github/workflows/web.yml)) | Si le web ou l'OpenAPI change | Types générés à jour, tests navigateur avec axe, conteneur web |
+| **Mobile client** ([mobile.yml](../../.github/workflows/mobile.yml)) | Si le mobile ou l'OpenAPI change | Types générés à jour, vérifications du mobile, construction de l'APK |
 
-Les deux CI s'exécutent sur les pull requests (voir [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md#pull-request)).
+La CI commune se termine par un job nommé **`CI`**, vert seulement si tous les autres le sont. C'est le seul à rendre obligatoire : il s'exécute sur toutes les PR. Un workflow limité à certains dossiers ne le peut pas, car GitHub attendrait indéfiniment son résultat sur les PR qui ne le déclenchent pas.
 
 ## CI de lancement
 
 **Objectif :** s'assurer que le projet démarre toujours, quelle que soit la modification apportée.
 
-- Lance les **3 livrables** via leur **Docker**.
-- Passe au **vert** si les 3 livrables se lancent **sans erreur**.
-- Passe au **rouge** dès qu'un des 3 livrables échoue au démarrage.
+Chaque script construit les images et vérifie le comportement des conteneurs lancés. Il se lance aussi en local.
+
+| Script | Ce qui est lancé |
+| -- | -- |
+| [project/database/test/testContainer.sh](../../project/database/test/testContainer.sh) | La base seule |
+| [project/backend/test/testContainer.sh](../../project/backend/test/testContainer.sh) | Le serveur seul |
+| [project/backend/test/testConfirmationMailpit.sh](../../project/backend/test/testConfirmationMailpit.sh) | Serveur, base et boîte mail : inscription et confirmation |
+| [test/testStack.sh](../../test/testStack.sh) | Base, migrations et serveur avec Docker Compose |
+| [test/testLoginStack.sh](../../test/testLoginStack.sh) | Serveur et web avec Docker Compose : connexion dans un navigateur |
+
+L'APK n'est construit que par `mobile.yml` : le build prend environ 10 minutes et ne dépend que du mobile.
 
 ## CI de test
 
 **Objectif :** s'assurer qu'aucune modification ne casse le comportement existant.
 
-- Lance les **tests unitaires** et les **tests fonctionnels** de **chacun des 3 livrables**.
-- Passe au **vert** uniquement si **tous** les tests passent **sans erreur**.
-- Un seul test en échec, sur n'importe quel livrable, suffit à faire passer la CI au **rouge**.
+- Pour le serveur, le web et le mobile : lint, formatage, types, tests unitaires, puis build s'il existe.
+- Pour le serveur : tests d'intégration sur PostgreSQL 16 ([testPostgres.sh](../../project/backend/test/db/testPostgres.sh)).
+- Un échec n'arrête pas les autres vérifications : la PR montre tous les problèmes en une fois.
+- Les tests du mobile ont 30 secondes par test au lieu de 5 : le premier test d'un fichier inclut la compilation, trop lente sur une machine de CI au démarrage.
 
 Les tests exécutés sont ceux exigés dans chaque PR : voir [HOWTOCONTRIBUTE.md](../HOWTOCONTRIBUTE.md#pull-request).
 
@@ -47,7 +57,5 @@ Cela s'applique aux PR vers `dev` comme vers `prod`. Cette règle vient **en plu
 
 ## Reste à faire
 
-- [ ] Écrire la CI de lancement (build et démarrage des 3 livrables via Docker).
-- [ ] Écrire la CI de test (tests unitaires et fonctionnels des 3 livrables).
-- [ ] Activer le workflow dans [Build.yml](../../.github/workflows/Build.yml) (actuellement entièrement commenté).
-- [ ] Rendre les deux CI **obligatoires** sur `dev` et `prod` (règle de protection de branche, *required status checks*) pour bloquer le merge si elles échouent.
+- [ ] Rendre le check **`CI`** obligatoire sur `dev` et `prod` (*Require status checks to pass*), par un administrateur du dépôt.
+- [ ] Vérifier sur une PR volontairement cassée que l'échec est visible ([#162](https://github.com/eric-faure-dunand/AREA/issues/162)).

@@ -1,7 +1,7 @@
 // Vérifie l'inscription, la connexion et les sessions sur PostgreSQL.
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { HttpException, INestApplication, Logger } from "@nestjs/common";
@@ -30,8 +30,10 @@ import { PasswordService } from "../../src/auth/password/password.service";
 import { SessionService } from "../../src/auth/session/session.service";
 import { SessionAccessTokenService } from "../../src/auth/session/sessionAccessToken.service";
 import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
+import { CredentialEncryptionService } from "../../src/credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
+import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
 
 const PASSWORD = "  Mot de Passe É\u{1F510}  ";
 const SIGNING_KEY = Buffer.alloc(32, 0x22);
@@ -80,6 +82,8 @@ describe("Comptes locaux sur PostgreSQL", () => {
           DATABASE_URL: url.href,
           WEB_ORIGIN: "https://web.example.test",
           SESSION_SIGNING_KEY: SIGNING_KEY.toString("base64url"),
+          TOKEN_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64url")}`,
+          TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
         }),
       )
       .overrideProvider(MailService)
@@ -1007,6 +1011,126 @@ describe("Comptes locaux sur PostgreSQL", () => {
             username: "me-revoked",
             identities: [],
           });
+      });
+    });
+
+    describe("GET /api/services", () => {
+      const denied = { code: "UNAUTHENTICATED", message: "Unauthenticated" };
+
+      function services() {
+        return request(app.getHttpServer()).get("/api/services");
+      }
+
+      it("isole les connexions par session et ne renvoie que les champs publics", async (context) => {
+        const web = await openSession("services-web");
+        const mobile = await openSession("services-mobile");
+        const connections = moduleRef.get(ServiceConnectionsService);
+        await connections.replace({
+          userId: web.userId,
+          serviceId: "discord",
+          status: "connected",
+          credentials: { webhookUrl: "https://discord.example.test/factice" },
+          scopes: ["webhook.incoming"],
+          account: "Salon de test",
+        });
+        await connections.replace({
+          userId: web.userId,
+          serviceId: "google",
+          status: "reconnect_required",
+          credentials: {},
+          scopes: [],
+          account: "Ancien compte",
+        });
+        const decrypt = context.mock.method(
+          moduleRef.get(CredentialEncryptionService),
+          "decrypt",
+        );
+        const before = await connections.listByUser(web.userId);
+        const expected = [
+          { serviceId: "github", status: "not_connected", account: null },
+          { serviceId: "discord", status: "not_connected", account: null },
+          { serviceId: "google", status: "not_connected", account: null },
+          { serviceId: "instagram", status: "not_connected", account: null },
+          { serviceId: "weather", status: "not_required", account: null },
+          { serviceId: "nasa", status: "not_required", account: null },
+        ];
+        await services()
+          .set("Cookie", `area_session=${web.accessToken}`)
+          .query({ userId: mobile.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect([
+            expected[0],
+            {
+              serviceId: "discord",
+              status: "connected",
+              account: "Salon de test",
+            },
+            {
+              serviceId: "google",
+              status: "reconnect_required",
+              account: null,
+            },
+            ...expected.slice(3),
+          ]);
+        await services()
+          .set("Authorization", `Bearer ${mobile.accessToken}`)
+          .query({ userId: web.userId })
+          .expect(200)
+          .expect("Cache-Control", "no-store")
+          .expect(expected);
+        assert.equal(decrypt.mock.callCount(), 0);
+        assert.deepEqual(await connections.listByUser(web.userId), before);
+      });
+
+      it("refuse les preuves absentes, invalides, expirées ou révoquées avant la lecture", async (context) => {
+        const session = await openSession("services-refus");
+        const expired = await expiredJwt(session.sessionId, session.userId);
+        const read = context.mock.method(
+          moduleRef.get(ServiceConnectionsService),
+          "listByUser",
+        );
+        await services().expect(401).expect(denied);
+        await services()
+          .set("Cookie", `area_refresh=${session.refreshToken}`)
+          .expect(401)
+          .expect(denied);
+        await services()
+          .set("Authorization", "Bearer invalide")
+          .expect(401)
+          .expect(denied);
+        await services()
+          .set("Cookie", `area_session=${expired}`)
+          .expect(401)
+          .expect(denied);
+        await services()
+          .set("Cookie", `area_session=${session.accessToken}`)
+          .set("Authorization", `Bearer ${session.accessToken}`)
+          .expect(400)
+          .expect({ code: "VALIDATION_ERROR", message: "Invalid request" });
+        await sessionService.revoke({ refreshToken: session.refreshToken });
+        await services()
+          .set("Authorization", `Bearer ${session.accessToken}`)
+          .expect(401)
+          .expect(denied);
+        assert.equal(read.mock.callCount(), 0);
+      });
+
+      it("conserve l'erreur générique de lecture des connexions", async (context) => {
+        const session = await openSession("services-erreur");
+        const connections = moduleRef.get(ServiceConnectionsService);
+        context.mock.method(connections, "listByUser", () =>
+          Promise.reject(
+            new HttpException(
+              { code: "INTERNAL_ERROR", message: "Internal error" },
+              500,
+            ),
+          ),
+        );
+        await services()
+          .set("Authorization", `Bearer ${session.accessToken}`)
+          .expect(500)
+          .expect({ code: "INTERNAL_ERROR", message: "Internal error" });
       });
     });
 

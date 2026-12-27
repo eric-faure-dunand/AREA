@@ -255,6 +255,44 @@ describe("ServiceConnectionsService.listByUser", () => {
   });
 });
 
+describe("ServiceConnectionsService.list", () => {
+  it("ignore les lignes hors catalogue et les connexions inutiles", async (context) => {
+    const { moduleRef, service } = await setup();
+    context.after(() => moduleRef.close());
+    const read = context.mock.method(service, "listByUser", () =>
+      Promise.resolve([
+        { serviceId: "ancien", status: "connected", account: "Ancien compte" },
+        { serviceId: "nasa", status: "connected", account: "Compte de test" },
+        { serviceId: "github", status: "connected", account: null },
+      ]),
+    );
+
+    const rows = await service.list(INPUT.userId);
+    assert.equal(read.mock.callCount(), 1);
+    assert.deepEqual(read.mock.calls[0].arguments, [INPUT.userId]);
+    assert.equal(
+      rows.some(({ serviceId }) => serviceId === "ancien"),
+      false,
+    );
+    assert.deepEqual(
+      rows.find(({ serviceId }) => serviceId === "nasa"),
+      {
+        serviceId: "nasa",
+        status: "not_required",
+        account: null,
+      },
+    );
+    assert.deepEqual(
+      rows.find(({ serviceId }) => serviceId === "github"),
+      {
+        serviceId: "github",
+        status: "connected",
+        account: null,
+      },
+    );
+  });
+});
+
 describe("ServiceConnectionsService.find", () => {
   function storedRow(encryption: CredentialEncryptionService): StoredRow {
     return {

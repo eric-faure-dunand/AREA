@@ -5,10 +5,17 @@ import { AuthModule } from "./auth/auth.module";
 import { ApiValidationPipe } from "./common/validation/apiValidation.pipe";
 import { DatabaseModule } from "./database/database.module";
 import { HealthModule } from "./health/health.module";
+import { ServiceConnectionsModule } from "./serviceConnections/serviceConnections.module";
 
 /** Module racine : assemble la configuration et les modules de domaine. */
 @Module({
-  imports: [ConfigModule.forRoot(), DatabaseModule, HealthModule, AuthModule],
+  imports: [
+    ConfigModule.forRoot(),
+    DatabaseModule,
+    HealthModule,
+    AuthModule,
+    ServiceConnectionsModule,
+  ],
   providers: [{ provide: APP_PIPE, useClass: ApiValidationPipe }],
 })
 export class AppModule {}

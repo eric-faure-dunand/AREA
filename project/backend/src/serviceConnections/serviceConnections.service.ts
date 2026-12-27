@@ -6,6 +6,8 @@ import {
   CredentialEncryptionService,
 } from "../credentialEncryption/credentialEncryption.service";
 import { DatabaseService } from "../database/database.service";
+import { SERVICE_AUTHORIZATIONS } from "../serviceAuthorization/serviceAuthorization";
+import { ServiceConnectionDto } from "./dto/serviceConnection.dto";
 
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
@@ -108,6 +110,27 @@ export class ServiceConnectionsService {
       // Une erreur Drizzle peut contenir l'identifiant du compte.
       throw new InternalServerErrorException(INTERNAL_ERROR);
     }
+  }
+
+  /** Tant que le catalogue est absent, C2 détermine les services à présenter. */
+  async list(userId: string): Promise<ServiceConnectionDto[]> {
+    const stored = await this.listByUser(userId);
+    const byService = new Map(stored.map((row) => [row.serviceId, row]));
+
+    return Object.entries(SERVICE_AUTHORIZATIONS).map(
+      ([serviceId, authorization]) => {
+        const row = byService.get(serviceId);
+        const status =
+          authorization.connection === "none"
+            ? "not_required"
+            : (row?.status ?? "not_connected");
+        return {
+          serviceId,
+          status,
+          account: status === "connected" ? (row?.account ?? null) : null,
+        };
+      },
+    );
   }
 
   private encryptCredentials(

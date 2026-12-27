@@ -40,6 +40,15 @@ export interface StoredServiceConnection {
   credentials: ServiceCredentials;
 }
 
+type ReencryptionOutcome = "reencrypted" | "upToDate" | "unreadable";
+
+export type ReencryptionSummary = Record<ReencryptionOutcome, number>;
+
+type EncryptedCredentials = Record<
+  (typeof CREDENTIAL_COLUMNS)[CredentialField],
+  string | null
+>;
+
 @Injectable()
 export class ServiceConnectionsService {
   constructor(
@@ -95,6 +104,21 @@ export class ServiceConnectionsService {
     }
   }
 
+  async reencryptAll(): Promise<ReencryptionSummary> {
+    const summary = { reencrypted: 0, upToDate: 0, unreadable: 0 };
+    try {
+      const rows = await this.databaseService.db
+        .select({ id: serviceConnections.id })
+        .from(serviceConnections);
+      for (const { id } of rows) {
+        summary[await this.reencrypt(id)] += 1;
+      }
+      return summary;
+    } catch {
+      throw new InternalServerErrorException(INTERNAL_ERROR);
+    }
+  }
+
   /** Consulte les statuts persistés sans déchiffrer les credentials ni modifier les connexions. */
   async listByUser(userId: string): Promise<ServiceConnectionSummary[]> {
     try {
@@ -133,11 +157,46 @@ export class ServiceConnectionsService {
     );
   }
 
+  private reencrypt(id: string): Promise<ReencryptionOutcome> {
+    return this.databaseService.db.transaction(async (transaction) => {
+      const rows = await transaction
+        .select()
+        .from(serviceConnections)
+        .where(eq(serviceConnections.id, id))
+        .for("update");
+      const row = rows.at(0);
+      if (row === undefined || this.usesActiveKey(row)) {
+        return "upToDate";
+      }
+      const { userId, serviceId } = row;
+      try {
+        const credentials = this.decryptCredentials(userId, serviceId, row);
+        await transaction
+          .update(serviceConnections)
+          .set(this.encryptCredentials(userId, serviceId, credentials))
+          .where(eq(serviceConnections.id, id));
+        return "reencrypted";
+      } catch (error) {
+        if (error instanceof CredentialDecryptionError) {
+          return "unreadable";
+        }
+        throw error;
+      }
+    });
+  }
+
+  private usesActiveKey(row: EncryptedCredentials): boolean {
+    return Object.values(CREDENTIAL_COLUMNS).every((column) => {
+      const stored = row[column];
+      return stored === null || this.credentialEncryption.usesActiveKey(stored);
+    });
+  }
+
   private encryptCredentials(
     userId: string,
     serviceId: string,
     credentials: Partial<ServiceCredentials>,
-  ): Record<(typeof CREDENTIAL_COLUMNS)[CredentialField], string | null> {
+  ): EncryptedCredentials {
     const encrypt = (field: CredentialField): string | null => {
       const value = credentials[field];
       return value
@@ -154,7 +213,7 @@ export class ServiceConnectionsService {
   private decryptCredentials(
     userId: string,
     serviceId: string,
-    row: Record<(typeof CREDENTIAL_COLUMNS)[CredentialField], string | null>,
+    row: EncryptedCredentials,
   ): ServiceCredentials {
     const decrypt = (field: CredentialField): string | null => {
       const stored = row[CREDENTIAL_COLUMNS[field]];

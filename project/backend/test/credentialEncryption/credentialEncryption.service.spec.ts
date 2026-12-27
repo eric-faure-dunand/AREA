@@ -148,6 +148,17 @@ describe("CredentialEncryptionService : clés", () => {
     assert.equal(rotated.decrypt(fresh, CONTEXT), SECRET);
   });
 
+  it("distingue les chiffrés de la clé active de ceux d'une ancienne clé", () => {
+    const old = current.encrypt(SECRET, CONTEXT);
+    const rotated = service(`k2:${SECOND_KEY},k1:${FIRST_KEY}`, "k2");
+    assert.equal(rotated.usesActiveKey(old), false);
+    assert.equal(rotated.usesActiveKey(rotated.encrypt(SECRET, CONTEXT)), true);
+    assert.equal(rotated.usesActiveKey("jeton-en-clair"), false);
+    assertConfigurationRejected(() =>
+      service(`k1:${FIRST_KEY}`, "k2").usesActiveKey(old),
+    );
+  });
+
   it("refuse un chiffré dont la clé a été retirée", () => {
     const old = current.encrypt(SECRET, CONTEXT);
     const withoutOldKey = service(`k2:${SECOND_KEY}`, "k2");

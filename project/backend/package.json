@@ -4,6 +4,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/src/main.js",
+    "credentials:rotate": "node dist/src/rotateCredentials.js",
     "test": "tsc -p tsconfig.json && node --test \"dist/test/**/*.spec.js\"",
     "lint": "eslint .",
     "format": "prettier --write .",

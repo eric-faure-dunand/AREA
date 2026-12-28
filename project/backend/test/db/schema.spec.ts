@@ -9,6 +9,7 @@ import {
   sessionRefreshTokens,
   sessions,
   users,
+  workflows,
 } from "../../db/schema";
 
 describe("Schéma Drizzle des comptes", () => {
@@ -210,5 +211,37 @@ describe("Schéma Drizzle des sessions", () => {
       new PgDialect().sqlToQuery(currentTokenIndex.config.where).sql,
       '"session_refresh_tokens"."consumed_at" is null',
     );
+  });
+});
+
+describe("Schéma Drizzle des workflows", () => {
+  it("rattache le workflow au compte, supprimé avec lui", () => {
+    const { primaryKeys, foreignKeys, indexes } = getTableConfig(workflows);
+    assert.deepEqual(
+      primaryKeys.map((key) => key.columns.map((column) => column.name)),
+      [["id"]],
+    );
+    assert.equal(workflows.id.getSQLType(), "uuid");
+    assert.equal(workflows.id.hasDefault, true);
+    assert.equal(foreignKeys[0].getName(), "fk_workflows_user_id");
+    assert.equal(foreignKeys[0].reference().foreignTable, users);
+    assert.equal(foreignKeys[0].onDelete, "cascade");
+    assert.deepEqual(
+      indexes.map((index) => index.config.name),
+      ["idx_workflows_user_id"],
+    );
+  });
+
+  it("stocke la définition en JSONB et crée le workflow désactivé", () => {
+    assert.equal(workflows.definition.getSQLType(), "jsonb");
+    assert.equal(workflows.definition.notNull, true);
+    assert.equal(workflows.name.notNull, true);
+    assert.equal(workflows.enabled.notNull, true);
+    assert.equal(workflows.enabled.default, false);
+    for (const column of [workflows.createdAt, workflows.updatedAt]) {
+      assert.equal(column.getSQLType(), "timestamp with time zone");
+      assert.equal(column.notNull, true);
+      assert.equal(column.hasDefault, true);
+    }
   });
 });

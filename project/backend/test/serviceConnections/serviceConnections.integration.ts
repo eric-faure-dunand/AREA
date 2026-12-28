@@ -7,7 +7,6 @@ import { ConfigService } from "@nestjs/config";
 import { Test, TestingModule } from "@nestjs/testing";
 import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Pool } from "pg";
 import { serviceConnections, users } from "../../db/schema";
 import {
   CredentialDecryptionError,
@@ -16,6 +15,7 @@ import {
 import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsModule } from "../../src/serviceConnections/serviceConnections.module";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
+import { createTestDatabase } from "../db/testDatabase";
 
 const FIRST_KEY = `k1:${randomBytes(32).toString("base64url")}`;
 const SECOND_KEY = `k2:${randomBytes(32).toString("base64url")}`;
@@ -44,25 +44,14 @@ describe("Remplacement des connexions aux services sur PostgreSQL", () => {
   let service: ServiceConnectionsService;
 
   before(async () => {
-    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-    const url = new URL("postgresql://area_test@localhost:5432/postgres");
-    url.searchParams.set("host", socket);
-    const adminPool = new Pool({ connectionString: url.href });
-    try {
-      await adminPool.query("CREATE DATABASE service_connections_test");
-    } finally {
-      await adminPool.end();
-    }
-
-    url.pathname = "/service_connections_test";
+    const databaseUrl = await createTestDatabase("service_connections_test");
     moduleRef = await Test.createTestingModule({
       imports: [ServiceConnectionsModule],
     })
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          DATABASE_URL: url.href,
+          DATABASE_URL: databaseUrl,
           TOKEN_ENCRYPTION_KEYS: FIRST_KEY,
           TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
         }),

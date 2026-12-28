@@ -10,7 +10,6 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { count, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { jwtVerify, SignJWT } from "jose";
-import { Pool } from "pg";
 import request from "supertest";
 import type { App } from "supertest/types";
 import {
@@ -34,6 +33,7 @@ import { CredentialEncryptionService } from "../../src/credentialEncryption/cred
 import { DatabaseService } from "../../src/database/database.service";
 import { MailService } from "../../src/mail/mail.service";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
+import { createTestDatabase } from "../db/testDatabase";
 
 const PASSWORD = "  Mot de Passe É\u{1F510}  ";
 const SIGNING_KEY = Buffer.alloc(32, 0x22);
@@ -63,23 +63,12 @@ describe("Comptes locaux sur PostgreSQL", () => {
   const sendText = mock.fn<MailService["sendText"]>(() => Promise.resolve());
 
   before(async () => {
-    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-    const url = new URL("postgresql://area_test@localhost:5432/postgres");
-    url.searchParams.set("host", socket);
-    const adminPool = new Pool({ connectionString: url.href });
-    try {
-      await adminPool.query("CREATE DATABASE registration_test");
-    } finally {
-      await adminPool.end();
-    }
-
-    url.pathname = "/registration_test";
+    const databaseUrl = await createTestDatabase("registration_test");
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          DATABASE_URL: url.href,
+          DATABASE_URL: databaseUrl,
           WEB_ORIGIN: "https://web.example.test",
           SESSION_SIGNING_KEY: SIGNING_KEY.toString("base64url"),
           TOKEN_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64url")}`,

@@ -25,6 +25,7 @@ import {
   sessions,
   users,
 } from "../../db/schema";
+import { testServerUrl } from "./testDatabase";
 
 const MIGRATIONS_FOLDER = "db/migrations";
 const EXPIRES_AT = new Date("2030-01-02T03:04:05.678+02:00");
@@ -71,11 +72,7 @@ describe("Migration des comptes PostgreSQL", () => {
   }
 
   before(async () => {
-    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-    const url = new URL("postgresql://area_test@localhost:5432/postgres");
-    url.searchParams.set("host", socket);
-    databaseUrl = url.href;
+    databaseUrl = testServerUrl().href;
     pool = new Pool({ connectionString: databaseUrl });
     db = drizzle(pool);
 

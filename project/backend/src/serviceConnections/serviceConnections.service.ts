@@ -1,6 +1,7 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { and, eq, sql } from "drizzle-orm";
 import { serviceConnections } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import {
   CredentialDecryptionError,
   CredentialEncryptionService,
@@ -8,8 +9,6 @@ import {
 import { DatabaseService } from "../database/database.service";
 import { SERVICE_AUTHORIZATIONS } from "../serviceAuthorization/serviceAuthorization";
 import { ServiceConnectionDto } from "./dto/serviceConnection.dto";
-
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 const CREDENTIAL_COLUMNS = {
   accessToken: "accessTokenEncrypted",

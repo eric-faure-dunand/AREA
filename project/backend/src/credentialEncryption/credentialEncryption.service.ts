@@ -1,6 +1,7 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 
 const FORMAT_VERSION = "v1";
 const ALGORITHM = "aes-256-gcm";
@@ -10,7 +11,6 @@ const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const STORED_PARTS = 5;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 export interface CredentialContext {
   userId: string;

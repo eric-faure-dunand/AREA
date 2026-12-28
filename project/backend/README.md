@@ -296,6 +296,37 @@ le travail restant.
   moteur disponibles. La disponibilité opérationnelle des connecteurs
   reste à vérifier lors de ces essais.
 
+### Enregistrement et relecture des workflows (#119)
+
+Deux routes privées, protégées par le garde U8, enregistrent et relisent
+les workflows du compte de la session :
+
+| Route                     | Corps                  | Réponse                                                     |
+| ------------------------- | ---------------------- | ----------------------------------------------------------- |
+| `POST /api/workflows`     | `{ name, definition }` | `201 { id, name, enabled, state, definition, updatedAt }`   |
+| `GET /api/workflows/{id}` | —                      | `200`, même forme ; `404 WORKFLOW_NOT_FOUND` si introuvable |
+
+- `name` : espaces de début et de fin retirés, puis 1 à 100 caractères.
+- `definition` : forme imbriquée du [modèle](src/workflows/workflowDefinition.ts),
+  contrôlée par les DTO. Une forme incorrecte, un champ inconnu ou un
+  identifiant `{id}` qui n'est pas un UUID donnent `400 VALIDATION_ERROR`,
+  sans rien enregistrer.
+- Un workflow est créé désactivé : `enabled: false`, `state: "inactive"`.
+  `state` vaut `"active"` quand le workflow est activé.
+- Le workflow d'un autre compte répond `404`, comme un identifiant inconnu.
+- Les deux réponses portent `Cache-Control: no-store`.
+
+La table `workflows` (migration `0005_workflows.sql`) stocke la définition
+dans une seule colonne JSONB, à côté du compte propriétaire (`user_id`,
+supprimé en cascade avec le compte), du nom, de l'activation et des dates.
+La réponse de `POST` est la ligne écrite : elle montre ce qui a été stocké.
+Le choix de cette structure et les mesures sont dans
+[C12.md, preuve 2](../../doc/RNCP/C12.md#preuve-2--persistance-dun-workflow).
+
+Les règles de validation du contenu (`422 WORKFLOW_INVALID`) relèvent de
+[#120](https://github.com/eric-faure-dunand/AREA/issues/120). La liste,
+la modification, l'activation et la suppression restent à livrer.
+
 ## Boîte mail de développement
 
 Mailpit capture les messages de test localement. Depuis la racine du dépôt,
@@ -539,17 +570,19 @@ src/
 ├── serviceConnections/ Écriture atomique des connexions déléguées
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
-    └── dto/                    DTO de frontière (forme du JSON reçu)
+    ├── workflows.service.ts    Enregistrement et relecture en base
+    ├── workflows.controller.ts Routes POST /api/workflows et GET /api/workflows/{id}
+    └── dto/                    DTO de frontière (forme du JSON reçu) et de réponse
 test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
 ├── serviceConnections/ Tests du remplacement des connexions
-├── workflows/           Tests du modèle et des DTO, formes interdites à la compilation, mesures
+├── workflows/           Tests du modèle, des DTO, des routes et de la persistance, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```
 
-`test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` n'est pas un test : il produit les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js`).
+`test/workflows/forbiddenShapes.typecheck.ts` n'est jamais exécuté : il fait échouer la compilation de `npm test` si le modèle accepte une forme interdite par le sujet. `test/workflows/measureValidation.ts` et `test/workflows/measurePersistence.ts` ne sont pas des tests : ils produisent les mesures citées dans C12.md (`npx tsc -p tsconfig.json && node dist/test/workflows/measureValidation.js` ; le second demande un PostgreSQL 16 joignable par socket, voir son en-tête).
 
 Les tests sont dans `test/`, avec la même arborescence que `src/` : le test de `src/health/health.service.ts` est `test/health/health.service.spec.ts`. Le code compilé se trouve dans `dist/src/` (serveur), `dist/db/` (schéma) et `dist/test/` (tests). L'image contient le serveur et le schéma compilés.
 

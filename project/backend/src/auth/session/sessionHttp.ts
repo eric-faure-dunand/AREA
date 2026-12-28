@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { INTERNAL_ERROR } from "../../common/errors/internalError";
 import { INVALID_REQUEST } from "../../common/validation/apiValidation.pipe";
 import { RefreshSessionDto } from "../dto/refreshSession.dto";
 import {
@@ -17,7 +18,6 @@ import { SessionExpiredException } from "./sessionExpired.exception";
 
 export const ACCESS_COOKIE = "area_session";
 export const REFRESH_COOKIE = "area_refresh";
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 const CSRF_ORIGIN_DENIED = {
   code: "CSRF_ORIGIN_DENIED",
   message: "Request origin not allowed",

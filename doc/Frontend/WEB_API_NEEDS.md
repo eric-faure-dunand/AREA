@@ -171,6 +171,8 @@ Un champ inconnu (par exemple `next`) est refusé. Le builder en liste d'étapes
 
 Duplication (WC9) : `GET` puis `POST`, pas de route dédiée.
 
+Livré par le serveur ([#119](https://github.com/eric-faure-dunand/AREA/issues/119)) : `POST /api/workflows` et `GET /api/workflows/{id}`. `name` perd ses espaces de début et de fin, puis compte de 1 à 100 caractères. Un workflow créé est désactivé : `enabled: false`, `state: "inactive"` ; `state` vaut `"active"` une fois activé, et `"paused"` reste à définir (Q5). Le workflow d'un autre compte répond `404 WORKFLOW_NOT_FOUND`, comme un identifiant inconnu.
+
 ### 6.3 Erreurs de validation
 
 Avec le format du §6.1, un trigger absent ou en double, une seconde condition, une condition dans une branche, un cycle ou des branches qui se rejoignent **ne peuvent pas s'écrire**. Un JSON qui ne respecte pas cette forme (champ manquant ou inconnu, type de nœud ou opérateur incorrect, paramètre qui n'est pas du texte) est refusé avant toute règle, en `400 VALIDATION_ERROR`, avec le champ fautif (par exemple `condition.onTrue.0.type`). Les règles ci-dessous portent sur le contenu d'une définition de forme correcte, en `422 WORKFLOW_INVALID`.

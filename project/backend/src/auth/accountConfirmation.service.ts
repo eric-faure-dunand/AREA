@@ -6,12 +6,12 @@ import {
 } from "@nestjs/common";
 import { and, eq, isNotNull, sql, SQL } from "drizzle-orm";
 import { accountConfirmationTokens, users } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 
 const TOKEN_BYTES = 32;
 const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1_000;
 const RESEND_DELAY_SECONDS = 60;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -39,18 +39,8 @@ export class AccountConfirmationService {
   ): Promise<string | null> {
     try {
       return await this.databaseService.db.transaction(async (transaction) => {
-        const accounts = await transaction
-          .select({ id: users.id })
-          .from(users)
-          .where(
-            and(
-              eq(users.id, userId),
-              eq(users.confirmed, false),
-              isNotNull(users.passwordHash),
-            ),
-          )
-          .for("update");
-        if (accounts.length === 0) {
+        const isEligible = await this.lockEligibleAccount(transaction, userId);
+        if (!isEligible) {
           return null;
         }
 
@@ -85,6 +75,25 @@ export class AccountConfirmationService {
     }
   }
 
+  /** Verrouille le compte s'il est local et non confirmé ; faux sinon. */
+  private async lockEligibleAccount(
+    transaction: Pick<DatabaseService["db"], "select">,
+    userId: string,
+  ): Promise<boolean> {
+    const accounts = await transaction
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.id, userId),
+          eq(users.confirmed, false),
+          isNotNull(users.passwordHash),
+        ),
+      )
+      .for("update");
+    return accounts.length > 0;
+  }
+
   async confirm(token: string): Promise<void> {
     let outcome: "TOKEN_INVALID" | "TOKEN_EXPIRED" | undefined;
     try {
@@ -101,18 +110,11 @@ export class AccountConfirmationService {
           }
 
           const { userId } = candidate;
-          const accounts = await transaction
-            .select({ id: users.id })
-            .from(users)
-            .where(
-              and(
-                eq(users.id, userId),
-                eq(users.confirmed, false),
-                isNotNull(users.passwordHash),
-              ),
-            )
-            .for("update");
-          if (accounts.length === 0) {
+          const isEligible = await this.lockEligibleAccount(
+            transaction,
+            userId,
+          );
+          if (!isEligible) {
             return "TOKEN_INVALID";
           }
 

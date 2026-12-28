@@ -6,6 +6,7 @@ import { ApiValidationPipe } from "./common/validation/apiValidation.pipe";
 import { DatabaseModule } from "./database/database.module";
 import { HealthModule } from "./health/health.module";
 import { ServiceConnectionsModule } from "./serviceConnections/serviceConnections.module";
+import { WorkflowsModule } from "./workflows/workflows.module";
 
 /** Module racine : assemble la configuration et les modules de domaine. */
 @Module({
@@ -15,6 +16,7 @@ import { ServiceConnectionsModule } from "./serviceConnections/serviceConnection
     HealthModule,
     AuthModule,
     ServiceConnectionsModule,
+    WorkflowsModule,
   ],
   providers: [{ provide: APP_PIPE, useClass: ApiValidationPipe }],
 })

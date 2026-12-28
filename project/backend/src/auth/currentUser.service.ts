@@ -1,10 +1,9 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { externalIdentities, users } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 import { CurrentUserDto } from "./dto/session.dto";
-
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 @Injectable()
 export class CurrentUserService {

@@ -12,6 +12,7 @@ import type { App } from "supertest/types";
 import { AppModule } from "../../src/app.module";
 import { DatabaseModule } from "../../src/database/database.module";
 import { DatabaseService } from "../../src/database/database.service";
+import { testServerUrl, testSocket } from "../db/testDatabase";
 
 const FEATURE_DATABASE = Symbol("FEATURE_DATABASE");
 
@@ -27,20 +28,12 @@ const FEATURE_DATABASE = Symbol("FEATURE_DATABASE");
 })
 class TestFeatureModule {}
 
-function getTestSocket(): string {
-  const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-  assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-  return socket;
-}
-
 async function createApp(socket: string): Promise<INestApplication<App>> {
-  const url = new URL("postgresql://area_test@localhost:5432/postgres");
-  url.searchParams.set("host", socket);
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule, TestFeatureModule],
   })
     .overrideProvider(ConfigService)
-    .useValue(new ConfigService({ DATABASE_URL: url.href }))
+    .useValue(new ConfigService({ DATABASE_URL: testServerUrl(socket).href }))
     .compile();
   const app = moduleRef.createNestApplication();
   await app.init();
@@ -49,7 +42,7 @@ async function createApp(socket: string): Promise<INestApplication<App>> {
 
 describe("DatabaseModule sur PostgreSQL", () => {
   it("partage le client Drizzle, exécute une requête et ferme le pool à l'arrêt", async () => {
-    const app = await createApp(getTestSocket());
+    const app = await createApp(testSocket());
     const database = app.get(DatabaseService);
     try {
       assert.equal(app.get(FEATURE_DATABASE), database.db);
@@ -75,7 +68,7 @@ describe("DatabaseModule sur PostgreSQL", () => {
   });
 
   it("laisse /health répondre quand PostgreSQL est indisponible", async () => {
-    const app = await createApp(join(getTestSocket(), "socket-inexistant"));
+    const app = await createApp(join(testSocket(), "socket-inexistant"));
     try {
       await assert.rejects(
         app.get(DatabaseService).db.execute(sql`SELECT 1`),

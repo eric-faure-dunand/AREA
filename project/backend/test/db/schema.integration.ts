@@ -24,7 +24,10 @@ import {
   sessionRefreshTokens,
   sessions,
   users,
+  workflows,
 } from "../../db/schema";
+import { mvpWorkflow } from "../workflows/workflowExamples";
+import { testServerUrl } from "./testDatabase";
 
 const MIGRATIONS_FOLDER = "db/migrations";
 const EXPIRES_AT = new Date("2030-01-02T03:04:05.678+02:00");
@@ -71,11 +74,7 @@ describe("Migration des comptes PostgreSQL", () => {
   }
 
   before(async () => {
-    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-    const url = new URL("postgresql://area_test@localhost:5432/postgres");
-    url.searchParams.set("host", socket);
-    databaseUrl = url.href;
+    databaseUrl = testServerUrl().href;
     pool = new Pool({ connectionString: databaseUrl });
     db = drizzle(pool);
 
@@ -103,6 +102,10 @@ describe("Migration des comptes PostgreSQL", () => {
     assert.deepEqual(await db.select().from(serviceConnections), []);
     assert.deepEqual(await db.select().from(sessions), []);
     assert.deepEqual(await db.select().from(sessionRefreshTokens), []);
+  });
+
+  it("crée la table des workflows sur une base vide", async () => {
+    assert.deepEqual(await db.select().from(workflows), []);
   });
 
   it("ajoute les sessions à une base peuplée jusqu'à C4 sans perdre de données", async () => {
@@ -430,6 +433,44 @@ describe("Migration des comptes PostgreSQL", () => {
         .from(serviceConnections)
         .where(eq(serviceConnections.userId, second.id)),
       [remaining],
+    );
+  });
+
+  it("crée un workflow désactivé et le supprime avec son compte seulement", async () => {
+    const first = await createLocalUser("workflow-cascade");
+    const second = await createLocalUser("workflow-conservation");
+    const [created, remaining] = await db
+      .insert(workflows)
+      .values(
+        [first, second].map((user) => ({
+          userId: user.id,
+          name: "Photo de l'espace du jour",
+          definition: mvpWorkflow(),
+        })),
+      )
+      .returning();
+    assert.equal(created.enabled, false);
+    assert.deepEqual(created.definition, mvpWorkflow());
+
+    await db.delete(users).where(eq(users.id, first.id));
+    assert.deepEqual(
+      await db.select().from(workflows).where(eq(workflows.userId, first.id)),
+      [],
+    );
+    assert.deepEqual(
+      await db.select().from(workflows).where(eq(workflows.userId, second.id)),
+      [remaining],
+    );
+  });
+
+  it("refuse un workflow sans compte correspondant", async () => {
+    await assert.rejects(
+      db.insert(workflows).values({
+        userId: "00000000-0000-4000-8000-000000000000",
+        name: "Workflow orphelin",
+        definition: mvpWorkflow(),
+      }),
+      isConstraintViolation("23503", "fk_workflows_user_id"),
     );
   });
 

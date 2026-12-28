@@ -17,6 +17,7 @@ import { AppModule } from "../../src/app.module";
 import { AccountConfirmationService } from "../../src/auth/accountConfirmation.service";
 import { AccountConfirmationEmailService } from "../../src/auth/accountConfirmationEmail.service";
 import { DatabaseService } from "../../src/database/database.service";
+import { createTestDatabase } from "../db/testDatabase";
 
 const TOKEN_INVALID = { code: "TOKEN_INVALID", message: "Token invalid" };
 
@@ -40,25 +41,16 @@ describe("Cycle des jetons de confirmation sur PostgreSQL", () => {
   );
 
   before(async () => {
-    const socket = process.env.AREA_TEST_POSTGRES_SOCKET;
-    assert.ok(socket, "Lancer cette suite avec test/db/testPostgres.sh");
-    const url = new URL("postgresql://area_test@localhost:5432/postgres");
-    url.searchParams.set("host", socket);
-    const adminPool = new Pool({ connectionString: url.href });
-    try {
-      await adminPool.query("CREATE DATABASE confirmation_lifecycle_test");
-      await adminPool.query(
+    const databaseUrl = await createTestDatabase(
+      "confirmation_lifecycle_test",
+      [
         "ALTER DATABASE confirmation_lifecycle_test SET search_path TO public, pg_catalog",
-      );
-    } finally {
-      await adminPool.end();
-    }
-
-    url.pathname = "/confirmation_lifecycle_test";
-    observerPool = new Pool({ connectionString: url.href });
+      ],
+    );
+    observerPool = new Pool({ connectionString: databaseUrl });
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
-      .useValue(new ConfigService({ DATABASE_URL: url.href }))
+      .useValue(new ConfigService({ DATABASE_URL: databaseUrl }))
       .overrideProvider(AccountConfirmationEmailService)
       .useValue({ send })
       .compile();

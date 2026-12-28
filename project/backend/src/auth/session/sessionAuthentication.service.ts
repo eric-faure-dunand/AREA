@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { sessions } from "../../../db/schema";
+import { INTERNAL_ERROR } from "../../common/errors/internalError";
 import { DatabaseService } from "../../database/database.service";
 import { UNAUTHENTICATED } from "./session.service";
 import {
@@ -49,10 +50,7 @@ export class SessionAuthenticationService {
         );
       return rows.length === 1;
     } catch {
-      throw new InternalServerErrorException({
-        code: "INTERNAL_ERROR",
-        message: "Internal error",
-      });
+      throw new InternalServerErrorException(INTERNAL_ERROR);
     }
   }
 }

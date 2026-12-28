@@ -2,6 +2,7 @@ import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { isUUID } from "class-validator";
 import { errors, jwtVerify, JWTPayload, SignJWT } from "jose";
+import { INTERNAL_ERROR } from "../../common/errors/internalError";
 import { SessionExpiredException } from "./sessionExpired.exception";
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
@@ -12,7 +13,6 @@ const TOKEN_ISSUER = "area";
 const TOKEN_AUDIENCE = "area-api";
 const SIGNING_KEY_BYTES = 32;
 const SIGNING_KEY_BASE64URL_LENGTH = 43;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 export interface SessionIdentity {
   userId: string;

@@ -1,0 +1,12 @@
+import { Module } from "@nestjs/common";
+import { DatabaseModule } from "../database/database.module";
+import { WorkflowsController } from "./workflows.controller";
+import { WorkflowsService } from "./workflows.service";
+
+/** Enregistre et relit les workflows de l'utilisateur connecté. */
+@Module({
+  imports: [DatabaseModule],
+  controllers: [WorkflowsController],
+  providers: [WorkflowsService],
+})
+export class WorkflowsModule {}

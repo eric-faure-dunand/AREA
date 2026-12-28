@@ -1,8 +1,8 @@
 // Tests des DTO de frontière d'une définition de workflow.
 // - Unitaires : class-validator seul, comme le fait le ValidationPipe.
 // - Fonctionnels : le ValidationPipe de NestJS, avec les options de SEC-3,
-//   reçoit le JSON tel qu'un client l'enverrait. La route d'enregistrement
-//   (ME5) n'existe pas encore : c'est la frontière qu'elle utilisera.
+//   reçoit le JSON tel qu'un client l'enverrait : c'est la frontière de la
+//   route d'enregistrement (SaveWorkflowDto).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BadRequestException, ValidationPipe } from "@nestjs/common";
@@ -87,6 +87,27 @@ describe("WorkflowDefinitionDto (unitaire)", () => {
     );
   });
 
+  it("refuse un tableau à la place d'un nœud", async () => {
+    const definition = mvpWorkflow();
+    for (const [plain, expected] of [
+      [{ ...definition, trigger: [] }, "trigger: trigger must be an object"],
+      [
+        { ...definition, condition: [] },
+        "condition: condition must be an object",
+      ],
+      [
+        { ...definition, reactions: [[]] },
+        "reactions: each value in reactions must be an object",
+      ],
+      [
+        mvpWithCondition({ onTrue: [[]] }),
+        "condition.onTrue: each value in onTrue must be an object",
+      ],
+    ] as const) {
+      await assertRefused(plain, expected);
+    }
+  });
+
   it("refuse un trigger qui n'est pas de type trigger", async () => {
     const definition = mvpWorkflow();
     await assertRefused(
@@ -162,7 +183,7 @@ describe("WorkflowDefinitionDto (unitaire)", () => {
     delete withoutCondition.condition;
     await assertRefused(
       withoutCondition,
-      "condition: condition should not be null or undefined",
+      "condition: condition must be an object",
     );
   });
 

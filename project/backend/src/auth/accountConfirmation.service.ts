@@ -6,12 +6,12 @@ import {
 } from "@nestjs/common";
 import { and, eq, isNotNull, sql, SQL } from "drizzle-orm";
 import { accountConfirmationTokens, users } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 
 const TOKEN_BYTES = 32;
 const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1_000;
 const RESEND_DELAY_SECONDS = 60;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");

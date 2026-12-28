@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { sessions, sessionRefreshTokens } from "../../../db/schema";
+import { INTERNAL_ERROR } from "../../common/errors/internalError";
 import { DatabaseService } from "../../database/database.service";
 import { CurrentUserService } from "../currentUser.service";
 import { CurrentUserDto, SessionTokensDto } from "../dto/session.dto";
@@ -17,7 +18,6 @@ import { SessionExpiredException } from "./sessionExpired.exception";
 import { createRefreshToken, hashRefreshToken } from "./sessionRefreshToken";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 export const UNAUTHENTICATED = {
   code: "UNAUTHENTICATED",
   message: "Unauthenticated",

@@ -10,6 +10,7 @@ import { isEmail } from "class-validator";
 import { DrizzleQueryError, eq } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { users } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AccountConfirmationEmailService } from "./accountConfirmationEmail.service";
@@ -31,7 +32,6 @@ const ACCOUNT_NOT_CONFIRMED = {
 };
 
 const UNIQUE_VIOLATION = "23505";
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 @Injectable()
 export class AuthService {

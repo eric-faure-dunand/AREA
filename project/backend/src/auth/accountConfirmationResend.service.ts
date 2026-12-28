@@ -7,12 +7,12 @@ import {
 } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { users } from "../../db/schema";
+import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 import { AccountConfirmationService } from "./accountConfirmation.service";
 import { AccountConfirmationEmailService } from "./accountConfirmationEmail.service";
 
 const QUEUE_CAPACITY = 32;
-const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
 
 @Injectable()
 export class AccountConfirmationResendService implements OnModuleDestroy {

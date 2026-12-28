@@ -7,13 +7,16 @@
 // (au moins une réaction, identifiants uniques, références vers un nœud
 // antérieur et une clé déclarée, composant présent dans le catalogue)
 // relèvent de la validation à l'enregistrement (ME3, ME4).
+//
+// @ValidateNested valide aussi les éléments d'un tableau reçu à la place d'un
+// objet : @IsObject impose un objet pour chaque nœud.
 import { Type } from "class-transformer";
 import {
   Equals,
   IsArray,
-  IsDefined,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsString,
   Matches,
   ValidateIf,
@@ -84,11 +87,13 @@ export class ConditionNodeDto implements ConditionNode {
 
   // Les deux successeurs sont obligatoires ; une branche vide est valide.
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => ReactionNodeDto)
   onTrue: ReactionNodeDto[];
 
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => ReactionNodeDto)
   onFalse: ReactionNodeDto[];
@@ -98,13 +103,14 @@ export class WorkflowDefinitionDto implements WorkflowDefinition {
   @Equals(WORKFLOW_DEFINITION_VERSION)
   version: typeof WORKFLOW_DEFINITION_VERSION;
 
-  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => TriggerNodeDto)
   trigger: TriggerNodeDto;
 
   // Aucun @ArrayMaxSize : le nombre de réactions n'est pas borné.
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => ReactionNodeDto)
   reactions: ReactionNodeDto[];
@@ -114,7 +120,7 @@ export class WorkflowDefinitionDto implements WorkflowDefinition {
   @ValidateIf(
     (definition: WorkflowDefinitionDto) => definition.condition !== null,
   )
-  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => ConditionNodeDto)
   condition: ConditionNodeDto | null;

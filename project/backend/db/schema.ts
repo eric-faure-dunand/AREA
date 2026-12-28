@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -12,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { WorkflowDefinition } from "../src/workflows/workflowDefinition";
 
 export const users = pgTable(
   "users",
@@ -194,5 +196,33 @@ export const sessionRefreshTokens = pgTable(
       "ck_session_refresh_tokens_hash",
       sql`${table.tokenHash} ~ '^[0-9a-f]{64}$'`,
     ),
+  ],
+);
+
+// La définition est un seul document JSONB, relu en une lecture (doc/RNCP/C12.md,
+// preuve 2) ; sa forme est contrôlée par les DTO avant l'enregistrement.
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: uuid("id").defaultRandom().notNull(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    enabled: boolean("enabled").default(false).notNull(),
+    definition: jsonb("definition").$type<WorkflowDefinition>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "pk_workflows", columns: [table.id] }),
+    foreignKey({
+      name: "fk_workflows_user_id",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    index("idx_workflows_user_id").on(table.userId),
   ],
 );

@@ -41,8 +41,8 @@ flowchart LR
 
 | Composant | Technologie | Rôle | État sur `dev` |
 |---|---|---|---|
-| **Serveur** (`server`) | Node.js 22, TypeScript, NestJS | **Toute la logique métier** : comptes et session, connexion aux services (OAuth2), catalogue des services, enregistrement et validation des workflows, moteur d'exécution, hooks. Expose l'API HTTP décrite en [OpenAPI](../../project/backend/openapi.yaml) | Conteneur en place ; route `/health`, modèle de workflow ([workflowDefinition.ts](../../project/backend/src/workflows/workflowDefinition.ts)), connexion à PostgreSQL ([database.service.ts](../../project/backend/src/database/database.service.ts)) et inscription locale codés ; les autres modules sont à livrer |
-| **Persistance** (`db`) | PostgreSQL 16, image officielle ([PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md), [project/database](../../project/database/README.md)) | Comptes, identités, connexions aux services (jetons chiffrés), workflows (définition en JSONB), événements vus, runs et étapes. Données sur le volume `db_data` | Conteneur en place, sans port publié ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) ; tables des comptes et des identités migrées, les autres sont à livrer |
+| **Serveur** (`server`) | Node.js 22, TypeScript, NestJS | **Toute la logique métier** : comptes et session, connexion aux services (OAuth2), catalogue des services, enregistrement et validation des workflows, moteur d'exécution, hooks. Expose l'API HTTP décrite en [OpenAPI](../../project/backend/openapi.yaml) | Au 30/12/2026 : comptes locaux et sessions, connexions aux services avec jetons chiffrés, enregistrement des workflows codés ; validation des workflows, moteur, hooks et connecteurs à livrer (section 6) |
+| **Persistance** (`db`) | PostgreSQL 16, image officielle ([PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md), [project/database](../../project/database/README.md)) | Comptes, identités, connexions aux services (jetons chiffrés), workflows (définition en JSONB), événements vus, runs et étapes. Données sur le volume `db_data` | Conteneur en place, sans port publié ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) ; tables des comptes, identités, jetons de confirmation, sessions, connexions aux services et workflows migrées ([db/migrations](../../project/backend/db/migrations/)) ; événements vus, runs et étapes à livrer |
 | **Migrations** (`migrate`) | Drizzle Kit ([ADR-001](decisions/ADR-001-drizzle-persistence.md)), étape `migrate` du [Dockerfile du serveur](../../project/backend/Dockerfile) | Applique les migrations de [db/migrations](../../project/backend/db/migrations/) avec le superutilisateur, puis s'arrête : le serveur démarre ensuite | En place ([#111](https://github.com/eric-faure-dunand/AREA/issues/111)) |
 | **Client web** (`client_web`) | React, Vite, TypeScript, servi par nginx | Parcours complet : compte, services, builder de workflows, liste et activation ; sert aussi l'APK en téléchargement | Conteneur en place ; écrans de compte en cours |
 | **Client mobile** (`client_mobile`) | React Native (Expo), TypeScript | Application Android : compte, liste des workflows, activation, historique. Le service Compose **construit l'APK**, le dépose dans le volume `apk` puis s'arrête | Build de l'APK et premiers écrans en place |
@@ -190,14 +190,14 @@ Autour du serveur, les clients sont des composants séparés, déployés dans le
 
 Plusieurs documents prévoyaient un **processus worker séparé** pour les hooks. Au MVP, l'équipe retient un **monolithe modulaire seul** : le module `hooks` tourne dans le processus du serveur.
 
-| Document | Ce qui y est écrit | À mettre à jour |
+| Document | Ce qui y est écrit | Mise à jour (faite le 30/12/2026) |
 |---|---|---|
 | [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md) (H2) | Ajouter un processus worker séparé du cycle de vie de l'API | H2 devient : planificateur des hooks dans le serveur, démarré et arrêté avec lui |
 | [CODING_STANDARDS.md](../quality/CODING_STANDARDS.md) (ARCH-7) | Le worker réutilise les modules du serveur | ARCH-7 devient : le module `hooks` utilise les autres modules par leurs exports |
 | [PERSISTANCE_SELECTION.md](../Backend/selection/PERSISTANCE_SELECTION.md) | Rôles PostgreSQL distincts pour l'API et le worker | Un seul rôle applicatif au MVP, `area_server` ([project/database](../../project/database/README.md#rôles)) ; le moindre privilège entre API et hooks n'est plus séparé par rôle |
 | [BACKEND_CANDIDATES.md](../Backend/selection/BACKEND_CANDIDATES.md) (C5) | Critère « worker de hooks » comme processus séparé | Note : choix du MVP différent, critère conservé pour un découpage ultérieur |
 
-Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1), avec sa condition de révision : si les hooks gênent les temps de réponse de l'API, le module `hooks` passe dans un processus séparé qui réutilise les mêmes modules.
+Cette décision est consignée dans l'[ADR-008](decisions/ADR-008-workflow-engine.md) (AD-2 et ME1, statut « proposée, à valider avec Eric »), avec sa condition de révision : si les hooks gênent les temps de réponse de l'API, le module `hooks` passe dans un processus séparé qui réutilise les mêmes modules. Dans les quatre documents ci-dessus, l'ancien texte est gardé et suivi d'une note « Révisé le 30/12/2026 » ([#141](https://github.com/eric-faure-dunand/AREA/issues/141)).
 
 ## 6. État au regard du MVP
 
@@ -210,7 +210,15 @@ Cette décision est à consigner dans l'ADR du moteur et des hooks (AD-2 et H1),
 | Description OpenAPI | Fichier commité ; le code qui le génère (`npm run openapi`) n'est pas encore sur `dev` | #164 |
 | Modèle de workflow | Fait | #118 |
 | PostgreSQL dans la stack | Fait : services `db` et `migrate`, réseau interne, volume `db_data` | #111 |
-| Modules du serveur (comptes, services, workflows, hooks, moteur) | À livrer | #119 à #128 |
+| Comptes locaux : inscription, confirmation par e-mail, connexion, sessions, déconnexion, `GET /api/me`, routes protégées | Fait | [#121](https://github.com/eric-faure-dunand/AREA/issues/121) (U4 à U8) |
+| Connexion OIDC | À livrer | [#219](https://github.com/eric-faure-dunand/AREA/issues/219), [#220](https://github.com/eric-faure-dunand/AREA/issues/220) |
+| Connexions aux services : table, jetons chiffrés, rotation de clé, `GET /api/services` | Fait | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) (C4, C7, C8), [#144](https://github.com/eric-faure-dunand/AREA/issues/144) (SC-5) |
+| Flux OAuth2 vers les services | À livrer | [#122](https://github.com/eric-faure-dunand/AREA/issues/122) (C5) |
+| Enregistrement et relecture d'un workflow (`POST` et `GET /api/workflows`) | Fait | [#119](https://github.com/eric-faure-dunand/AREA/issues/119) |
+| Validation à l'enregistrement | À livrer | [#120](https://github.com/eric-faure-dunand/AREA/issues/120) |
+| Moteur d'exécution | Frontières proposées ([ADR-008](decisions/ADR-008-workflow-engine.md)) ; interpréteur à livrer | [#128](https://github.com/eric-faure-dunand/AREA/issues/128) |
+| Hooks, connecteurs, runs et étapes | À livrer | [#123](https://github.com/eric-faure-dunand/AREA/issues/123) à [#127](https://github.com/eric-faure-dunand/AREA/issues/127) |
+| CI commune : linter, tests, build | Fait | [#159](https://github.com/eric-faure-dunand/AREA/issues/159) à [#161](https://github.com/eric-faure-dunand/AREA/issues/161) ([PR #345](https://github.com/eric-faure-dunand/AREA/pull/345)) |
 | Déploiement sur un serveur en ligne (HTTPS) | À livrer | Réponse du local manager à [#109](https://github.com/eric-faure-dunand/AREA/issues/109) ([MVP_SCOPE.md](../management/MVP_SCOPE.md)) |
 
 ## 7. Déploiement cible du MVP
@@ -246,3 +254,24 @@ le domaine et les identifiants restent à définir.
 Sources externes consultées le 19/12/2026. La cible décrit une décision
 d’architecture. Le [contrôle de déploiement](../management/DEPLOY_CHECK.md#validation-en-ligne-de-u5-à-faire)
 recense les vérifications à réaliser sur le serveur en ligne.
+
+## 8. Décisions révisées
+
+Le sujet demande que la documentation garde les décisions d'architecture **et leurs révisions**. Ce tableau relie chaque changement d'architecture de l'analyse du plan ([MVP_PLAN_REVIEW.md §3](../management/MVP_PLAN_REVIEW.md#3-analyse-de-chaque-changement), [#139](https://github.com/eric-faure-dunand/AREA/issues/139)) à la décision écrite et aux documents qui la reflètent ([#141](https://github.com/eric-faure-dunand/AREA/issues/141)).
+
+| Changement | Avant (plan ou proposition) | Décision révisée | Où elle est consignée | Documents mis à jour |
+|---|---|---|---|---|
+| Hooks (révision de [#130](https://github.com/eric-faure-dunand/AREA/issues/130)) | Monolithe + **worker séparé** pour les hooks | **Monolithe modulaire seul** : planificateur dans le serveur | Section 5, [ADR-008](decisions/ADR-008-workflow-engine.md) | [HOOKS_TASKS.md](../Backend/tasks/HOOKS_TASKS.md) (H2), [CODING_STANDARDS.md](../quality/CODING_STANDARDS.md) (ARCH-7), [PERSISTANCE_SELECTION.md §14](../Backend/selection/PERSISTANCE_SELECTION.md#14-révision-du-30122026--un-seul-processus-serveur), [BACKEND_CANDIDATES.md](../Backend/selection/BACKEND_CANDIDATES.md) (C5), [C7.md §2.7](../RNCP/C7.md#27-révision--du-worker-séparé-au-monolithe-seul) |
+| CH-1 : serveur | Fastify ou FastAPI selon les propositions | **NestJS**, un module par domaine | [BACKEND_SELECTION.md](../Backend/selection/BACKEND_SELECTION.md) | Section 2, ARCH-1 de [CODING_STANDARDS.md](../quality/CODING_STANDARDS.md) |
+| CH-2, CH-3 : clients | Vue 3 (proposition de Soha) ; tâches d'audit prévues pour Flutter | **React + Vite** et **React Native (Expo)** | [ADR-004](decisions/ADR-004-clients-web-et-mobile.md), [FRONTEND_SELECTION.md](../selection/technologies/FRONTEND_SELECTION.md) | Section 2 |
+| CH-4 : accès à la base | Prisma (proposition) | **Drizzle** et migrations SQL versionnées | [ADR-001](decisions/ADR-001-drizzle-persistence.md) | Sections 2 et 3 |
+| CH-5 : builder | Canvas de nœuds reliés | **Liste d'étapes** | [ADR-005](decisions/ADR-005-forme-du-builder.md) | Section 2 (client web) |
+| CH-6 : contrat | Routes codées avant leur description | **Contrat OpenAPI d'abord** | [MVP_PLAN_REVIEW.md, CH-6](../management/MVP_PLAN_REVIEW.md#ch-6--contrat-écrit-avant-le-code) | Section 3 ; écart restant ci-dessous |
+| CH-7 : définition d'un workflow | Graphe de nœuds reliés par identifiant | **Forme imbriquée** versionnée | [C12.md](../RNCP/C12.md) | Section 6 ; [ADR-008](decisions/ADR-008-workflow-engine.md) |
+| CH-8 : conteneurs | Rien d'écrit ; options comparées : le serveur sert le web, deux origines avec CORS, APK construit chez chaque membre | **Un conteneur par composant**, le web relaie l'API et sert l'APK ; puis `db`, `migrate` et Mailpit ajoutés | [ADR-002](decisions/ADR-002-decomposition-en-conteneurs.md), [C7.md](../RNCP/C7.md#preuve-1--décomposition-en-conteneurs) | Sections 1 à 3 |
+
+**Écarts encore ouverts** au 30/12/2026 :
+
+- **CH-6 et CH-7 :** [openapi.yaml](../../project/backend/openapi.yaml) décrit encore le workflow comme une liste plate `nodes`, alors que le serveur attend la forme imbriquée. Il dit aussi être généré par `npm run openapi`, script absent du serveur. Correction suivie dans [#166](https://github.com/eric-faure-dunand/AREA/issues/166).
+- **ADR-008** est encore au statut « proposée » : la décision sur les hooks sera définitive quand Eric l'aura validée.
+

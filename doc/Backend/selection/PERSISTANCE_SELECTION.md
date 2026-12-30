@@ -127,7 +127,7 @@ La règle de départage de la grille (écart inférieur à 5 points) ne s'appliq
 
 **Raisons**
 1. C'est le seul candidat mesuré qui couvre **tout** le besoin sans réserve connue : unicité atomique sous vraie concurrence, rôles à moindre privilège, workflows jusqu'à 500 réactions, cascade de suppression, sauvegarde et restauration vérifiées.
-2. Il s'accorde avec l'architecture à deux processus (API et worker) et avec les features retenues (SEC-CRYPTO, SYS-BACKUP, ENG-RETRY).
+2. Il s'accorde avec l'architecture à deux processus (API et worker) et avec les features retenues (SEC-CRYPTO, SYS-BACKUP, ENG-RETRY). **Révisé le 30/12/2026** : l'architecture n'a plus qu'un processus serveur au MVP ; voir la [section 14](#14-révision-du-30122026--un-seul-processus-serveur).
 3. L'avance sur SQLite (91 % contre 68 % sur les critères mesurés) ne dépend pas des critères non notés.
 
 **Alternatives rejetées pour ce projet** : SQLite (concurrence et sécurité, section 8) ; MongoDB (non prouvé, section 8).
@@ -164,7 +164,7 @@ Chaque ligne est une affirmation de ce document et la commande qui la reproduit 
 
 - Le modèle de persistance de `PROJECT_MANAGEMENT.md` (sections 4.4 et 4.5) est cohérent avec ce choix.
 - Les migrations et le schéma sont à écrire avec un outil de migration (à choisir avec le back-end).
-- Le conteneur PostgreSQL, ses rôles (API, worker), ses sauvegardes et la clé de chiffrement des jetons sont à intégrer dans `DEPLOYMENT.md` et dans les tâches SYS-BACKUP et SEC-CRYPTO.
+- Le conteneur PostgreSQL, ses rôles (API, worker), ses sauvegardes et la clé de chiffrement des jetons sont à intégrer dans `DEPLOYMENT.md` et dans les tâches SYS-BACKUP et SEC-CRYPTO. **Révisé le 30/12/2026** : un seul rôle applicatif, `area_server`, et un superutilisateur réservé aux migrations ([section 14](#14-révision-du-30122026--un-seul-processus-serveur)).
 - L'encodage doit être UTF-8 (observé pendant le PoC : une base sans UTF-8 renvoie des octets au lieu de texte).
 - Un ADR doit consigner cette décision (ENG-ADR), avec SQLite et MongoDB comme alternatives.
 
@@ -175,3 +175,16 @@ Chaque ligne est une affirmation de ce document et la commande qui la reproduit 
 - Pas de TLS, pas de charge soutenue, pas de volumétrie réaliste, pas d'audit de base.
 - Un seul poste, une seule exécution finale ; les temps sont indicatifs.
 - La logique de validation et de chiffrement est dans l'application, donc identique pour tous les candidats : elle ne les départage pas.
+
+## 14. Révision du 30/12/2026 : un seul processus serveur
+
+Ce document a été écrit quand l'architecture prévoyait **deux processus** : l'API et un worker de hooks. Au MVP, l'équipe a retenu un **monolithe modulaire seul** : les hooks tournent dans le processus du serveur ([ARCHITECTURE.md §5](../../architecture/ARCHITECTURE.md#5-décision--pas-de-worker-séparé-au-mvp), [ADR-008](../../architecture/decisions/ADR-008-workflow-engine.md)). Les sections 1 à 12 restent telles qu'elles ont été décidées ; cette section dit ce que la révision change.
+
+| Élément de la décision | Avant | Après la révision | Conséquence sur le choix |
+|---|---|---|---|
+| Écrivains concurrents | API et worker, deux conteneurs | Un processus serveur, mais plusieurs requêtes et les hooks écrivent en même temps | La concurrence reste un besoin : unicité atomique des occurrences (S3) et écritures concurrentes (S4) restent nécessaires |
+| Rôles de base | Un rôle pour l'API, un pour le worker (S6) | `area_server` pour le serveur (lecture et écriture des lignes, aucun droit sur le schéma) et le superutilisateur pour `migrate` ([project/database](../../../project/database/README.md#rôles)) | Le moindre privilège ne sépare plus l'API des hooks, mais il sépare toujours le serveur des migrations |
+| Rejet de SQLite (section 8) | « deux conteneurs qui écrivent en même temps » et pas de rôles | Un seul conteneur écrit, mais pas de rôles pour séparer les migrations, et un seul écrivain à la fois | **Le rejet tient**, pour une raison plus étroite : la sécurité et les écritures concurrentes du serveur, plus le partage du fichier entre deux conteneurs |
+
+**PostgreSQL reste le bon choix** : unicité atomique, JSONB pour les workflows, cascade de suppression, sauvegarde et restauration vérifiées ne dépendaient pas du nombre de processus. Si le module `hooks` repasse un jour dans un processus séparé, un second rôle pourra être ajouté sans changer de base.
+

@@ -91,7 +91,7 @@ La conversion entre le camelCase du code et le snake_case de la base est faite p
 | ARCH-4 | La **logique métier est dans les services**, fournis par l'injection de dépendances de NestJS ; un service se teste sans serveur HTTP |
 | ARCH-5 | Un module n'utilise un autre module que par les **providers qu'il exporte**, jamais en important ses fichiers internes |
 | ARCH-6 | Chaque connecteur (GitHub, Discord…) implémente la **même interface** de connecteur ; ajouter un service ne modifie pas le moteur de workflow |
-| ARCH-7 | Le worker de hooks réutilise les modules du serveur ; il ne duplique pas la logique métier |
+| ARCH-7 | Le module `hooks` tourne dans le serveur et n'utilise les autres modules que par leurs exports (ARCH-5) ; il ne duplique pas la logique métier. **Révisé le 30/12/2026** ([ARCHITECTURE.md §5](../architecture/ARCHITECTURE.md#5-décision--pas-de-worker-séparé-au-mvp)) ; ancienne règle : « Le worker de hooks réutilise les modules du serveur ; il ne duplique pas la logique métier » |
 | ARCH-8 | Chaque route est décrite dans l'**OpenAPI**, réponses d'erreur comprises |
 | ARCH-9 | La configuration est lue par le module de configuration de NestJS, jamais par `process.env` dispersé dans le code |
 

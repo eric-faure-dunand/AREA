@@ -14,7 +14,7 @@ Une liste de technologies candidates et une grille de critères (sécurité incl
 | **Un test échoue** si l'implémentation et la description divergent | Outil de test de conformité utilisable en CI |
 | Création et **confirmation de compte**, auth locale (identifiant + mot de passe) et auth **OIDC** | Hachage de mot de passe moderne, jetons de confirmation à usage unique, bibliothèque OIDC |
 | Mécanisme d'autorisation de chaque service (souvent **OAuth 2.0**) et **stockage des credentials délégués** nécessaires aux hooks | Client OAuth 2.0 (code d'autorisation, rafraîchissement), chiffrement authentifié des jetons stockés |
-| **Hooks** qui détectent les Actions et lancent les workflows **sans client ouvert** | Processus séparé (worker) qui partage le code métier, lancé comme un service Docker Compose |
+| **Hooks** qui détectent les Actions et lancent les workflows **sans client ouvert** | Processus séparé (worker) qui partage le code métier, lancé comme un service Docker Compose. **Révisé le 30/12/2026** : planificateur dans le processus du serveur au MVP (critère C5) |
 | Ne pas traiter indéfiniment **la même occurrence** comme un nouvel événement | Curseurs et déduplication persistés |
 | **Moteur de workflow** qui parcourt les nœuds dans l'ordre une fois l'Action détectée | Logique pure, indépendante du framework ; appels asynchrones vers les services tiers |
 | **Validation à l'enregistrement** : structure, et refus des key paths hors des clés déclarées | Validation par schémas (structures imbriquées, types de nœuds) **et** validation personnalisée des références |
@@ -42,7 +42,7 @@ Une liste de technologies candidates et une grille de critères (sécurité incl
 | C2 | Contrat OpenAPI | Description et interface navigable générées depuis le code ; réponses d'erreur déclarables ; effort pour garder description et code alignés |
 | C3 | Test de conformité | Un test automatisé échoue quand l'implémentation et la description divergent |
 | C4 | Isolation de la logique métier | Logique métier dans un module indépendant du framework, testable sans serveur HTTP ; abstractions (interfaces, injection de dépendances) |
-| C5 | Worker de hooks | Un processus séparé peut réutiliser le code métier et tourner comme second service Compose |
+| C5 | Worker de hooks | Un processus séparé peut réutiliser le code métier et tourner comme second service Compose. **Révisé le 30/12/2026** : au MVP, les hooks tournent dans le processus du serveur ([ARCHITECTURE.md §5](../../architecture/ARCHITECTURE.md#5-décision--pas-de-worker-séparé-au-mvp)) ; le critère est gardé pour un découpage ultérieur |
 | C6 | Validation des workflows | Schémas imbriqués, types de nœuds distincts, validation personnalisée des key paths, erreurs structurées |
 | C7 | Asynchrone et appels aux services tiers | E/S asynchrones, timeouts et annulation, client HTTP, SDK disponibles pour les services |
 | C8 | Testabilité | Tests unitaires et fonctionnels, requêtes de test sans ouvrir de port, exécution en CI |

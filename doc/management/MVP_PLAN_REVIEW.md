@@ -8,7 +8,7 @@ Ce document est l'analyse du plan demandée au MVP (tâche MVP-8 de [MVP_DELIVER
 | 2. Changements significatifs | [#138](https://github.com/eric-faure-dunand/AREA/issues/138) | **Rédigée** (section 2) |
 | 3. Analyse de chaque changement | [#139](https://github.com/eric-faure-dunand/AREA/issues/139) | **Rédigée** (section 3) |
 | 4. Plan restant mis à jour | [#140](https://github.com/eric-faure-dunand/AREA/issues/140) | **Rédigée** (section 4), à valider en sprint planning |
-| 5. Révisions reportées dans la documentation | [#141](https://github.com/eric-faure-dunand/AREA/issues/141) | À rédiger |
+| 5. Révisions reportées dans la documentation | [#141](https://github.com/eric-faure-dunand/AREA/issues/141) | **Faite** : [ARCHITECTURE.md §8](../architecture/ARCHITECTURE.md#8-décisions-révisées) et [C7.md §2.7](../RNCP/C7.md#27-révision--du-worker-séparé-au-monolithe-seul) |
 
 ## 1. État des lieux du plan du Milestone 1
 

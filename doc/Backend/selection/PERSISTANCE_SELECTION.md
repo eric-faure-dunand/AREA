@@ -127,7 +127,7 @@ La règle de départage de la grille (écart inférieur à 5 points) ne s'appliq
 
 **Raisons**
 1. C'est le seul candidat mesuré qui couvre **tout** le besoin sans réserve connue : unicité atomique sous vraie concurrence, rôles à moindre privilège, workflows jusqu'à 500 réactions, cascade de suppression, sauvegarde et restauration vérifiées.
-2. Il s'accorde avec l'architecture à deux processus (API et worker) et avec les features retenues (SEC-CRYPTO, SYS-BACKUP, ENG-RETRY). **Révisé le 30/12/2026** : l'architecture n'a plus qu'un processus serveur au MVP ; voir la [section 13](#13-révision-du-30122026--un-seul-processus-serveur).
+2. Il s'accorde avec l'architecture à deux processus (API et worker) et avec les features retenues (SEC-CRYPTO, SYS-BACKUP, ENG-RETRY). **Révisé le 30/12/2026** : l'architecture n'a plus qu'un processus serveur au MVP ; voir la [section 14](#14-révision-du-30122026--un-seul-processus-serveur).
 3. L'avance sur SQLite (91 % contre 68 % sur les critères mesurés) ne dépend pas des critères non notés.
 
 **Alternatives rejetées pour ce projet** : SQLite (concurrence et sécurité, section 8) ; MongoDB (non prouvé, section 8).
@@ -164,7 +164,7 @@ Chaque ligne est une affirmation de ce document et la commande qui la reproduit 
 
 - Le modèle de persistance de `PROJECT_MANAGEMENT.md` (sections 4.4 et 4.5) est cohérent avec ce choix.
 - Les migrations et le schéma sont à écrire avec un outil de migration (à choisir avec le back-end).
-- Le conteneur PostgreSQL, ses rôles (API, worker), ses sauvegardes et la clé de chiffrement des jetons sont à intégrer dans `DEPLOYMENT.md` et dans les tâches SYS-BACKUP et SEC-CRYPTO. **Révisé le 30/12/2026** : un seul rôle applicatif, `area_server`, et un superutilisateur réservé aux migrations ([section 13](#13-révision-du-30122026--un-seul-processus-serveur)).
+- Le conteneur PostgreSQL, ses rôles (API, worker), ses sauvegardes et la clé de chiffrement des jetons sont à intégrer dans `DEPLOYMENT.md` et dans les tâches SYS-BACKUP et SEC-CRYPTO. **Révisé le 30/12/2026** : un seul rôle applicatif, `area_server`, et un superutilisateur réservé aux migrations ([section 14](#14-révision-du-30122026--un-seul-processus-serveur)).
 - L'encodage doit être UTF-8 (observé pendant le PoC : une base sans UTF-8 renvoie des octets au lieu de texte).
 - Un ADR doit consigner cette décision (ENG-ADR), avec SQLite et MongoDB comme alternatives.
 
@@ -176,7 +176,7 @@ Chaque ligne est une affirmation de ce document et la commande qui la reproduit 
 - Un seul poste, une seule exécution finale ; les temps sont indicatifs.
 - La logique de validation et de chiffrement est dans l'application, donc identique pour tous les candidats : elle ne les départage pas.
 
-## 13. Révision du 30/12/2026 : un seul processus serveur
+## 14. Révision du 30/12/2026 : un seul processus serveur
 
 Ce document a été écrit quand l'architecture prévoyait **deux processus** : l'API et un worker de hooks. Au MVP, l'équipe a retenu un **monolithe modulaire seul** : les hooks tournent dans le processus du serveur ([ARCHITECTURE.md §5](../../architecture/ARCHITECTURE.md#5-décision--pas-de-worker-séparé-au-mvp), [ADR-008](../../architecture/decisions/ADR-008-workflow-engine.md)). Les sections 1 à 12 restent telles qu'elles ont été décidées ; cette section dit ce que la révision change.
 

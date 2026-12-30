@@ -83,6 +83,7 @@ La règle est écrite mais **pas encore appliquée**, y compris par moi : sur me
 
 ### Autres contributions de qualité et d'architecture
 
+- **Persistance** ([#18](https://github.com/eric-faure-dunand/AREA/issues/18) à [#20](https://github.com/eric-faure-dunand/AREA/issues/20)) : grille, PoC sur trois bases et choix de PostgreSQL ; c'est la décision que je défends à l'oral ([DEFENSE_MEMBRE_4.md](../../RNCP/DEFENSE_MEMBRE_4.md), [#309](https://github.com/eric-faure-dunand/AREA/issues/309)). PR [#92](https://github.com/eric-faure-dunand/AREA/pull/92).
 - **Architecture** ([#130](https://github.com/eric-faure-dunand/AREA/issues/130)) : composants, interactions et style. Monolithe modulaire NestJS, hooks dans le même processus, micro-services et worker séparé écartés pour ce projet. PR [#205](https://github.com/eric-faure-dunand/AREA/pull/205).
 - **Spécification du workflow** ([#117](https://github.com/eric-faure-dunand/AREA/issues/117)) et **comportements à tester** ([#150](https://github.com/eric-faure-dunand/AREA/issues/150)). PR [#178](https://github.com/eric-faure-dunand/AREA/pull/178), [#199](https://github.com/eric-faure-dunand/AREA/pull/199).
 - **Contrat d'API** : liste des endpoints du MVP et description OpenAPI ([#163](https://github.com/eric-faure-dunand/AREA/issues/163), [#164](https://github.com/eric-faure-dunand/AREA/issues/164)). PR [#186](https://github.com/eric-faure-dunand/AREA/pull/186), [#197](https://github.com/eric-faure-dunand/AREA/pull/197), [#201](https://github.com/eric-faure-dunand/AREA/pull/201).

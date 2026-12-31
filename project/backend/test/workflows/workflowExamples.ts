@@ -100,7 +100,6 @@ export function finalWorkflow(): WorkflowDefinition {
           type: "reaction",
           component: "google_gmail_send_message",
           params: {
-            to: "me",
             subject: "Review urgente : {{ trigger.pr_title }}",
             body: "{{ trigger.pr_url }} {{ node_3.event_url }}",
           },

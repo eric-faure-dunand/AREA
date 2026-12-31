@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { parsePublicOrigin } from "../common/config/publicOrigin";
 import { MailService } from "../mail/mail.service";
 
 const INVALID_ORIGIN = "WEB_ORIGIN must be a valid web origin";
@@ -36,18 +37,13 @@ export class AccountConfirmationEmailService {
   }
 
   private getWebOrigin(): string {
-    const configured = this.config.get<string>("WEB_ORIGIN");
-    const origin = configured ? URL.parse(configured) : null;
-    const isProduction = this.config.get<string>("NODE_ENV") === "production";
-
-    if (
-      !origin ||
-      (origin.protocol !== "https:" &&
-        (isProduction || origin.protocol !== "http:")) ||
-      origin.href !== `${origin.origin}/`
-    ) {
+    const origin = parsePublicOrigin(
+      this.config.get<unknown>("WEB_ORIGIN"),
+      this.config.get<string>("NODE_ENV") === "production",
+    );
+    if (origin === null) {
       throw new Error(INVALID_ORIGIN);
     }
-    return origin.origin;
+    return origin;
   }
 }

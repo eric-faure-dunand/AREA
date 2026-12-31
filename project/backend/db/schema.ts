@@ -143,6 +143,46 @@ export const serviceConnections = pgTable(
   ],
 );
 
+// Demande de connexion à un service en attente du retour du fournisseur (C5).
+// Le `state` sert de ticket à usage unique (C6) : seule son empreinte est stockée.
+export const serviceAuthorizationRequests = pgTable(
+  "service_authorization_requests",
+  {
+    id: uuid("id").defaultRandom().notNull(),
+    stateHash: text("state_hash").notNull(),
+    userId: uuid("user_id").notNull(),
+    serviceId: text("service_id").notNull(),
+    client: text("client", { enum: ["web", "mobile"] }).notNull(),
+    returnTo: text("return_to"),
+    codeVerifierEncrypted: text("code_verifier_encrypted"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pk_service_authorization_requests",
+      columns: [table.id],
+    }),
+    unique("uq_service_authorization_requests_state_hash").on(table.stateHash),
+    check(
+      "ck_service_authorization_requests_state_hash",
+      sql`${table.stateHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "ck_service_authorization_requests_client",
+      sql`${table.client} in ('web', 'mobile')`,
+    ),
+    foreignKey({
+      name: "fk_service_authorization_requests_user_id",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    index("idx_service_authorization_requests_user_id").on(table.userId),
+  ],
+);
+
 export const sessions = pgTable(
   "sessions",
   {

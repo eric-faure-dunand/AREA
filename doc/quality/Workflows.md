@@ -226,7 +226,7 @@ Ces exemples illustrent ce qu'un utilisateur peut construire. Ils servent à la 
 
 | Besoin de l'utilisateur | Ce qu'il peut assembler |
 |---|---|
-| Ne plus se faire surprendre par la pluie sur le trajet | Météo · pluie prévue → condition `{{ trigger.probability }}` greater_than 60 → oui : Discord · envoyer un message |
+| Ne plus se faire surprendre par la pluie sur le trajet | Météo · pluie prévue → condition `{{ trigger.precipitation_probability }}` greater_than 60 → oui : Discord · envoyer un message |
 | Ne pas rater un mail de l'école | Google · nouveau mail → condition `{{ trigger.sender }}` contains `"@epitech.eu"` → oui : Discord · envoyer un message → Google · créer un événement « Répondre au mail » |
 | Voir ses issues dans son agenda | GitHub · nouvelle issue → Google · créer un événement |
 | Être prévenu d'une échéance là où l'on est déjà | Google · événement qui commence bientôt → Discord · envoyer un message |

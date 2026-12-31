@@ -1,4 +1,4 @@
-type ComponentAuthorization =
+export type ComponentAuthorization =
   | { scopes: readonly string[] }
   | {
       scopes?: readonly string[];

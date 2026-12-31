@@ -114,10 +114,10 @@ Public. MVP. Client : web et mobile. Utilisé par WC7, WB3, WB5, WB6, WB7, C11 (
 | Route | Client | Envoyé | Réponse | Erreurs | Quand | Tâche |
 |---|---|---|---|---|---|---|
 | `GET /api/services` | Web, mobile | — | `200 [{ serviceId, status, account }]` ; `status` : `connected`, `not_connected`, `reconnect_required`, `not_required` | `401` | MVP | C11, WB3, M13 |
-| `POST /api/services/{serviceId}/connect` | Web, mobile | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` ; `409 CONNECTION_NOT_REQUIRED` (service sans connexion, comme NASA) | MVP | C11, M14 |
+| `POST /api/services/{serviceId}/connect` | Web, mobile | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` ; `409 CONNECTION_NOT_REQUIRED` (service sans connexion, comme NASA) ; `503 SERVICE_UNAVAILABLE` (connexion non configurée sur le serveur) | MVP | C11, M14 |
 | `DELETE /api/services/{serviceId}` | Web | — | `204` | `404 UNKNOWN_SERVICE` | Final | C11 |
 
-Retour après autorisation : page `returnTo` (section 8), avec le service connecté ou `ACCESS_DENIED` / `CONNECTION_FAILED`. Depuis le mobile, le retour se fait par un lien vers l'application (M14).
+Retour après autorisation (C5) : page `returnTo` (section 8, `/services` par défaut), avec `connected={serviceId}` ou `error=ACCESS_DENIED|CONNECTION_FAILED&service={serviceId}`. Depuis le mobile, le retour se fait par le lien `area://services/callback`, avec les mêmes paramètres (M14). Un ticket inconnu ou déjà utilisé ne dit pas quel client l'a demandé : le retour se fait alors sur `/services` du web, avec `CONNECTION_FAILED`.
 
 Au MVP, la connexion d'un service est aussi possible depuis le mobile ; seule la déconnexion (`DELETE`) reste au Final.
 
@@ -173,7 +173,7 @@ Duplication (WC9) : `GET` puis `POST`, pas de route dédiée.
 
 Livré par le serveur ([#119](https://github.com/eric-faure-dunand/AREA/issues/119)) : `POST /api/workflows` et `GET /api/workflows/{id}`. `name` perd ses espaces de début et de fin, puis compte de 1 à 100 caractères. Un workflow créé est désactivé : `enabled: false`, `state: "inactive"` ; `state` vaut `"active"` une fois activé, et `"paused"` reste à définir (Q5). Le workflow d'un autre compte répond `404 WORKFLOW_NOT_FOUND`, comme un identifiant inconnu.
 
-Livré par le serveur ([#120](https://github.com/eric-faure-dunand/AREA/issues/120)) : `POST /api/workflows/validate` répond `200 { valid: true }`. Cette route et `POST /api/workflows` appliquent les mêmes règles du §6.3 et répondent `422 WORKFLOW_INVALID`, avec tous les problèmes à la fois, sans rien enregistrer. Règles appliquées : `NO_REACTION` et `DUPLICATE_NODE_ID`, puis `UNKNOWN_COMPONENT` et `WRONG_COMPONENT_KIND` depuis le registre des connecteurs ([#123](https://github.com/eric-faure-dunand/AREA/issues/123), CX-1). Les composants déclarés sont `nasa_apod_published` et `discord_send_message`. Les règles des paramètres, des références et des opérateurs arriveront avec ME4.
+Livré par le serveur ([#120](https://github.com/eric-faure-dunand/AREA/issues/120)) : `POST /api/workflows/validate` répond `200 { valid: true }`. Cette route et `POST /api/workflows` appliquent les mêmes règles du §6.3 et répondent `422 WORKFLOW_INVALID`, avec tous les problèmes à la fois, sans rien enregistrer. Règles appliquées : `NO_REACTION` et `DUPLICATE_NODE_ID`, puis `UNKNOWN_COMPONENT` et `WRONG_COMPONENT_KIND` depuis le registre des connecteurs ([#123](https://github.com/eric-faure-dunand/AREA/issues/123), CX-1). Les composants déclarés sont ceux du [catalogue](../product/ACTIONS_REACTIONS.md) pour NASA, Discord, GitHub, Google, Instagram et Open-Meteo ([#224](https://github.com/eric-faure-dunand/AREA/issues/224)), sauf `nasa_apod_image_published` et les deux Actions Discord, qui demandent le bot. Les règles des paramètres, des références et des opérateurs arriveront avec ME4.
 
 ### 6.3 Erreurs de validation
 

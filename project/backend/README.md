@@ -288,13 +288,100 @@ le travail restant.
 
 - **C7** — Aligner les identifiants sur le registre CX-1 et le catalogue
   `/about.json` de CX-2. Raccorder `POST /api/services/{serviceId}/connect`
-  au flux OAuth2 C5 et au ticket C6. La déconnexion reste à coordonner
+  à `ServiceOAuthService.start` (C5 et C6, section suivante). La déconnexion reste à coordonner
   avec C16. Le [contrat client](../../doc/Frontend/WEB_API_NEEDS.md#5-services-de-lutilisateur)
   la prévoit au Final et l'OpenAPI serveur ne décrit pas encore ce `DELETE`.
 - **C10** — Vérifier l'exécution d'un workflow avec chacun des deux
   services sans connexion préalable, une fois les connecteurs et le
   moteur disponibles. La disponibilité opérationnelle des connecteurs
   reste à vérifier lors de ces essais.
+
+### Connexion d'un service par OAuth2 (C5, C6, #122)
+
+Le module [serviceOAuth](src/serviceOAuth) relie un compte AREA à un
+service OAuth2 (code d'autorisation, RFC 6749, avec PKCE S256 si le
+fournisseur l'accepte). Il ne chiffre rien lui-même : il appelle
+`ServiceConnectionsService.replace()` (C8).
+
+1. **Démarrage (C6).** `ServiceOAuthService.start()` reçoit le compte, le
+   service, le client (`web` ou `mobile`) et `returnTo`. La route `connect`
+   de C7 l'appellera. Il crée un `state` aléatoire de 32 octets, le ticket à
+   usage unique, et renvoie `{ authorizationUrl }`.
+2. **Retour (C5).** `GET /api/services/{serviceId}/callback` est public : le
+   `state` désigne la demande et son compte. La demande est supprimée à la
+   lecture, puis le code est échangé contre les jetons, qui sont enregistrés
+   en `connected`. La réponse est une redirection `302` avec
+   `Cache-Control: no-store` et `Referrer-Policy: no-referrer`.
+
+| Cas                                                                  | Réponse                                                                                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service absent de C2                                                 | `404 UNKNOWN_SERVICE` au démarrage                                                                                                            |
+| Service sans connexion (`nasa`, `weather`)                           | `409 CONNECTION_NOT_REQUIRED` au démarrage                                                                                                    |
+| Fournisseur non déclaré, identifiants ou `SERVER_PUBLIC_URL` absents | `503 SERVICE_UNAVAILABLE` au démarrage                                                                                                        |
+| `returnTo` hors de l'application (`//…`, `https://…`)                | `400 VALIDATION_ERROR` au démarrage                                                                                                           |
+| Connexion réussie                                                    | web : `WEB_ORIGIN` + `returnTo` (`/services` par défaut) avec `connected=<service>` ; mobile : `area://services/callback?connected=<service>` |
+| Refus de l'utilisateur (`error=access_denied`)                       | même destination avec `error=ACCESS_DENIED&service=<service>`                                                                                 |
+| Ticket expiré ou d'un autre service, autre erreur, échange refusé    | même destination avec `error=CONNECTION_FAILED&service=<service>`                                                                             |
+| Ticket absent, inconnu ou déjà utilisé                               | `WEB_ORIGIN/services?error=CONNECTION_FAILED&service=<service>` : le client n'est pas connu                                                   |
+
+La migration [0006](db/migrations/0006_service_authorization_requests.sql)
+crée `service_authorization_requests`. Une ligne vit dix minutes (horloge
+PostgreSQL) et ne garde que l'empreinte SHA-256 du `state`
+(`ck_service_authorization_requests_state_hash`). Elle garde aussi le client
+(`web` ou `mobile`), le chemin de retour web et le vérificateur PKCE chiffré
+comme un credential (champ `codeVerifier`). Chaque démarrage purge les demandes
+expirées et la suppression du compte supprime ses demandes.
+
+| Variable                                                     | Rôle                                                                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_PUBLIC_URL`                                          | Origine publique du serveur, sans chemin ; `redirect_uri` vaut `<SERVER_PUBLIC_URL>/api/services/<service>/callback` |
+| `<SERVICE>_OAUTH_CLIENT_ID`, `<SERVICE>_OAUTH_CLIENT_SECRET` | Identifiants du client OAuth2, par exemple `GITHUB_OAUTH_CLIENT_ID`                                                  |
+| `WEB_ORIGIN`                                                 | Destination du retour web ; requise pour démarrer une connexion web                                                  |
+
+Les portées demandées sont celles de C2 pour les composants que le registre
+CX-1 déclare pour ce service. Chaque connecteur décrit son autorisation par
+une déclaration `OAuthProvider`
+([oauthProvider.ts](src/serviceOAuth/oauthProvider.ts) : adresses, PKCE,
+paramètres propres, séparateur des portées). Sa fonction `toConnection` lit
+la réponse et fait les appels qui suivent l'échange, avec le `fetchJson` que le
+flux lui remet. Sans elle, la lecture standard s'applique. La conformité aux
+standards est détaillée dans
+[C8.md, preuve 3](../../doc/RNCP/C8.md#preuve-3--connexion-dun-service-par-oauth-20).
+
+| Service     | Autorisation                                                                | Après l'échange                                                                |
+| ----------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `github`    | GitHub App, PKCE ; permissions de l'application, sans `scope`               | Login lu par `GET /user`                                                       |
+| `google`    | PKCE, `access_type=offline` et `prompt=consent` (jeton de rafraîchissement) | Adresse lue par Gmail `users/me/profile`, si la lecture des mails est accordée |
+| `instagram` | Instagram Login, sans PKCE ; portées séparées par des virgules              | Jeton d'une heure échangé contre un jeton de 60 jours ; nom lu par `GET /me`   |
+| `discord`   | Attend C9 (webhook du salon) : la connexion répond `503`                    | —                                                                              |
+
+#### Applications chez les fournisseurs (C3)
+
+Chaque fournisseur doit renvoyer l'utilisateur sur
+`<SERVER_PUBLIC_URL>/api/services/<service>/callback`. Les identifiants vont
+dans `.env` (`<SERVICE>_OAUTH_CLIENT_ID`, `<SERVICE>_OAUTH_CLIENT_SECRET`),
+jamais dans le dépôt (SEC-1).
+
+- **GitHub** : créer une GitHub App (Settings, Developer settings).
+  - URL de retour : celle du service `github`.
+  - Permissions de dépôt : `Issues: Read and write` et `Pull requests: Read`, comme dans C2.
+  - Installer l'application sur les dépôts à surveiller.
+  - Le Client ID et un client secret généré vont dans `.env`.
+- **Google** : dans Google Cloud, activer les API Gmail et Google Calendar.
+  - Configurer l'écran de consentement en mode test, avec les comptes testeurs.
+  - Ajouter les quatre portées de C2.
+  - Créer un client OAuth « Application Web » avec l'URL de retour du service `google`.
+- **Instagram** : créer une application Meta avec le produit Instagram (API avec connexion Instagram).
+  - Déclarer l'URL de retour du service `instagram` dans la connexion d'entreprise.
+  - Ajouter les comptes professionnels de test comme testeurs.
+  - L'ID et la clé secrète de l'application Instagram vont dans `.env`.
+
+Les tests unitaires sont dans [test/serviceOAuth](test/serviceOAuth).
+`serviceOAuth.integration.ts`, lancé par `sh test/db/testPostgres.sh`, joue le
+flux sur PostgreSQL 16 avec un fournisseur simulé en HTTP local. Ce fournisseur
+n'accepte le code qu'avec le bon secret et le bon vérificateur. Le test couvre
+le succès, la réutilisation, l'expiration, le refus de l'utilisateur, le code
+refusé, la purge et la cascade.
 
 ### Enregistrement, validation et relecture des workflows (#119, #120)
 
@@ -354,12 +441,19 @@ Chaque service déclare ses Actions et ses REActions dans le contrat de
 libellés `{ fr, en }`, paramètres (type, `required`, `acceptsReferences`,
 contraintes) et clés publiées (`string`, `number` ou `boolean`, selon DF1).
 Le `ConnectorsModule` construit au démarrage un `ConnectorRegistry` avec les
-services de [declaredServices.ts](src/connectors/declaredServices.ts) :
+connecteurs de [declaredConnectors.ts](src/connectors/declaredConnectors.ts).
+Il fournit aussi leurs autorisations OAuth2 au flux de connexion
+(`OAUTH_PROVIDERS`). Les paramètres et les clés de chaque composant sont dans
+la déclaration de son service.
 
-| Service   | Composant              | Genre    | Paramètres                                     | Clés publiées                                       |
-| --------- | ---------------------- | -------- | ---------------------------------------------- | --------------------------------------------------- |
-| `nasa`    | `nasa_apod_published`  | Action   | —                                              | `title`, `media_type`, `url`, `explanation`, `date` |
-| `discord` | `discord_send_message` | REAction | `text` (requis, 2 000 caractères), `image_url` | —                                                   |
+| Service     | Composants                                                                                                           | Paramètres principaux                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `nasa`      | `nasa_apod_published`                                                                                                | —                                                                         |
+| `discord`   | `discord_send_message`                                                                                               | `text` (2 000 caractères), `image_url`                                    |
+| `github`    | 4 Actions (issue ouverte, issue assignée, review demandée, PR fusionnée) et 2 REActions (créer une issue, commenter) | `repository` (`propriétaire/nom`, un dépôt par Action)                    |
+| `google`    | 2 Actions (mail reçu, événement qui approche) et 2 REActions (envoyer un mail, créer un événement)                   | filtres `sender` et `subject`, `calendar_id`, délais et durées en minutes |
+| `instagram` | 2 Actions (publication, commentaire) et 2 REActions (publier une photo, répondre)                                    | `image_url`, `caption`, `comment_id`                                      |
+| `weather`   | 2 Actions (pluie prévue, température basse)                                                                          | `latitude`, `longitude`, `hours_ahead`, seuil                             |
 
 - Le registre prend `connection` (`oauth2` ou `none`) dans les
   [métadonnées C2](src/serviceAuthorization/serviceAuthorization.ts), sans
@@ -375,10 +469,25 @@ services de [declaredServices.ts](src/connectors/declaredServices.ts) :
   Discord ([#125](https://github.com/eric-faure-dunand/AREA/issues/125)).
   `message_url` pour Discord attend la confirmation de DF2.
 
-Ajouter un service, c'est écrire sa déclaration et l'ajouter à
-`DECLARED_SERVICES`, sans modifier la validation ni le moteur (ARCH-6).
-Le choix est justifié dans
+Ajouter un service ne modifie ni la validation, ni le moteur, ni le flux
+OAuth2 (ARCH-6) :
+
+1. Ajouter ses portées par composant dans les
+   [métadonnées C2](src/serviceAuthorization/serviceAuthorization.ts).
+2. Créer `src/connectors/<service>/` avec sa déclaration, son
+   `OAuthProvider` s'il demande une connexion, et le `Connector` qui les
+   réunit.
+3. Ajouter ce `Connector` à `DECLARED_CONNECTORS`.
+4. Ajouter ses deux variables `<SERVICE>_OAUTH_*` à `.env.example` et à
+   `docker-compose.yml`.
+
+Les tests de
+[declaredConnectors.spec.ts](test/connectors/declaredConnectors.spec.ts)
+portent sur toute la liste : le nouveau service est vérifié sans nouveau test.
+Le contrat est justifié dans
 [C13.md, preuve 6](../../doc/RNCP/C13.md#preuve-6--contrat-des-connecteurs).
+L'ajout d'un service est montré dans
+[C13.md, preuve 7](../../doc/RNCP/C13.md#preuve-7--connecteurs-modulaires).
 
 ## Boîte mail de développement
 
@@ -620,12 +729,15 @@ src/
 ├── app.module.ts        Module racine
 ├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
+├── common/config/       Lecture des origines publiques (WEB_ORIGIN, SERVER_PUBLIC_URL)
 ├── serviceConnections/ Écriture atomique des connexions déléguées
+├── serviceOAuth/        Flux OAuth2 de connexion d'un service et ticket à usage unique (C5, C6)
 ├── connectors/
 │   ├── connectorContract.ts  Contrat commun : déclarations, détection, exécution
 │   ├── connectorRegistry.ts  Registre construit au démarrage, contrôlé avec C2
-│   ├── declaredServices.ts   Services enregistrés (NASA, Discord)
-│   └── nasa/, discord/       Déclaration de chaque service
+│   ├── connector.ts          Un service et son autorisation OAuth2
+│   ├── declaredConnectors.ts Connecteurs enregistrés, dans l'ordre du catalogue
+│   └── <service>/            Déclaration, autorisation OAuth2 et connecteur de chaque service
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
     ├── workflowValidation.ts   Règles de contenu, sans framework (422 WORKFLOW_INVALID)
@@ -637,7 +749,8 @@ test/
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
 ├── serviceConnections/ Tests du remplacement des connexions
-├── connectors/          Tests du registre et des services déclarés, services d'exemple
+├── serviceOAuth/        Tests du flux OAuth2, fournisseur simulé sur PostgreSQL
+├── connectors/          Tests du registre, des connecteurs déclarés et de chaque autorisation OAuth2
 ├── workflows/           Tests du modèle, des DTO, de la validation, des routes et de la persistance, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```

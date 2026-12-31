@@ -5,7 +5,7 @@ import { ServiceDeclaration } from "../../src/connectors/connectorContract";
 import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
 import { DISCORD_SERVICE } from "../../src/connectors/discord/discordDeclaration";
 import { NASA_SERVICE } from "../../src/connectors/nasa/nasaDeclaration";
-import { component } from "./exampleServices";
+import { component } from "./componentFixture";
 
 function service(
   id: ServiceDeclaration["id"],

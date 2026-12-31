@@ -20,6 +20,7 @@ import { DatabaseError, Pool } from "pg";
 import {
   accountConfirmationTokens,
   externalIdentities,
+  serviceAuthorizationRequests,
   serviceConnections,
   sessionRefreshTokens,
   sessions,
@@ -555,6 +556,42 @@ describe("Migration des comptes PostgreSQL", () => {
         .execute(),
       isConstraintViolation("23514", "ck_account_confirmation_tokens_hash"),
     );
+  });
+
+  it("crée la table des demandes de connexion et refuse un compte, une empreinte ou un client invalide", async () => {
+    assert.deepEqual(await db.select().from(serviceAuthorizationRequests), []);
+    const request = {
+      serviceId: "discord",
+      client: "web",
+      stateHash: "c".repeat(64),
+      expiresAt: EXPIRES_AT,
+    } as const;
+    await assert.rejects(
+      db
+        .insert(serviceAuthorizationRequests)
+        .values({ ...request, userId: "00000000-0000-0000-0000-000000000000" })
+        .execute(),
+      isConstraintViolation(
+        "23503",
+        "fk_service_authorization_requests_user_id",
+      ),
+    );
+    const user = await createLocalUser("demande-invalide");
+    for (const [invalid, constraint] of [
+      [{ stateHash: "state-brut-factice" }, "state_hash"],
+      [{ client: "desktop" as "web" }, "client"],
+    ] as const) {
+      await assert.rejects(
+        db
+          .insert(serviceAuthorizationRequests)
+          .values({ ...request, userId: user.id, ...invalid })
+          .execute(),
+        isConstraintViolation(
+          "23514",
+          `ck_service_authorization_requests_${constraint}`,
+        ),
+      );
+    }
   });
 
   it("supprime le jeton avec le compte", async () => {

@@ -13,10 +13,8 @@ import type { App } from "supertest/types";
 import { users, workflows } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
-import { ConnectorRegistry } from "../../src/connectors/connectors.module";
 import { DatabaseService } from "../../src/database/database.service";
 import { WorkflowDefinition } from "../../src/workflows/workflowDefinition";
-import { exampleRegistry } from "../connectors/exampleServices";
 import { createTestDatabase } from "../db/testDatabase";
 import {
   areaWorkflow,
@@ -62,9 +60,6 @@ describe("Enregistrement et relecture des workflows sur PostgreSQL", () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(new ConfigService({ DATABASE_URL: databaseUrl }))
-      // Le Final et l'AREA d'exemple utilisent GitHub et Google, pas encore livrés.
-      .overrideProvider(ConnectorRegistry)
-      .useValue(exampleRegistry())
       .overrideProvider(SessionAuthenticationService)
       .useValue({
         authenticate: () =>

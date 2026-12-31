@@ -1,12 +1,12 @@
 // Tests unitaires des règles de contenu (ME3), sans NestJS ni PostgreSQL. Le
-// catalogue est un registre des services livrés et des services d'exemple.
+// catalogue est le registre des services déclarés.
 // Les formes que le modèle interdit (second trigger, seconde condition,
 // condition imbriquée, branches qui fusionnent) sont refusées avant, par les
 // DTO : voir dto/workflowDefinition.dto.spec.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
-import { DECLARED_SERVICES } from "../../src/connectors/declaredServices";
+import { DECLARED_SERVICES } from "../../src/connectors/declaredConnectors";
 import {
   ConditionNode,
   ReactionNode,
@@ -16,7 +16,6 @@ import {
   validateWorkflowDefinition,
   WorkflowViolation,
 } from "../../src/workflows/workflowValidation";
-import { exampleRegistry } from "../connectors/exampleServices";
 import {
   areaWorkflow,
   chainWorkflow,
@@ -24,7 +23,7 @@ import {
   mvpWorkflow,
 } from "./workflowExamples";
 
-const CATALOG = exampleRegistry();
+const CATALOG = new ConnectorRegistry(DECLARED_SERVICES);
 
 function validate(definition: WorkflowDefinition): WorkflowViolation[] {
   return validateWorkflowDefinition(definition, CATALOG);
@@ -154,14 +153,6 @@ describe("validateWorkflowDefinition", () => {
     assert.deepEqual(validate(definition), [
       { nodeId: "node_2", rule: "DUPLICATE_NODE_ID" },
       { nodeId: "node_2", rule: "UNKNOWN_COMPONENT" },
-    ]);
-  });
-
-  it("avec les seuls services livrés, accepte le MVP et refuse GitHub", () => {
-    const delivered = new ConnectorRegistry(DECLARED_SERVICES);
-    assert.deepEqual(validateWorkflowDefinition(mvpWorkflow(), delivered), []);
-    assert.deepEqual(validateWorkflowDefinition(areaWorkflow(), delivered), [
-      { nodeId: "trigger", rule: "UNKNOWN_COMPONENT" },
     ]);
   });
 });

@@ -7,7 +7,7 @@ import { workflows } from "../../db/schema";
 import { DatabaseService } from "../../src/database/database.service";
 import { SaveWorkflowDto } from "../../src/workflows/dto/saveWorkflow.dto";
 import { WorkflowsService } from "../../src/workflows/workflows.service";
-import { mvpWorkflow } from "./workflowExamples";
+import { chainWorkflow, mvpWorkflow } from "./workflowExamples";
 
 const USER_ID = "c0a8012e-7f6e-4ebe-88a5-184aea10a9ce";
 const WORKFLOW_ID = "5b2f8a8e-3c1d-4f6a-9b7e-2d4c6e8f0a1b";
@@ -37,7 +37,13 @@ function serviceWith(result: () => Promise<unknown[]>) {
     from,
   }));
   const database = { db: { insert, select } } as unknown as DatabaseService;
-  return { service: new WorkflowsService(database), insert, values, from };
+  return {
+    service: new WorkflowsService(database),
+    insert,
+    values,
+    select,
+    from,
+  };
 }
 
 async function expectError(
@@ -59,6 +65,11 @@ const INPUT = Object.assign(new SaveWorkflowDto(), {
   definition: mvpWorkflow(),
 });
 const INTERNAL_ERROR = { code: "INTERNAL_ERROR", message: "Internal error" };
+const NO_REACTION = {
+  code: "WORKFLOW_INVALID",
+  message: "Invalid workflow",
+  details: [{ rule: "NO_REACTION" }],
+};
 
 describe("WorkflowsService", () => {
   it("enregistre le nom et la définition du compte et renvoie la ligne écrite", async () => {
@@ -108,6 +119,33 @@ describe("WorkflowsService", () => {
     );
     await expectError(service.create(USER_ID, INPUT), 500, INTERNAL_ERROR);
     await expectError(service.get(USER_ID, WORKFLOW_ID), 500, INTERNAL_ERROR);
+  });
+
+  it("refuse une définition invalide avant toute écriture", async () => {
+    const { service, insert } = serviceWith(() => Promise.resolve([ROW]));
+    const input = Object.assign(new SaveWorkflowDto(), {
+      name: ROW.name,
+      definition: chainWorkflow(0),
+    });
+    await expectError(service.create(USER_ID, input), 422, NO_REACTION);
+    assert.equal(insert.mock.callCount(), 0);
+  });
+
+  it("valide une définition à blanc, sans accès à la base", () => {
+    const { service, insert, select } = serviceWith(() =>
+      Promise.resolve([ROW]),
+    );
+    assert.deepEqual(service.validate(mvpWorkflow()), { valid: true });
+    assert.throws(
+      () => service.validate(chainWorkflow(0)),
+      (error: unknown) => {
+        assert.ok(error instanceof HttpException);
+        assert.equal(error.getStatus(), 422);
+        assert.deepEqual(error.getResponse(), NO_REACTION);
+        return true;
+      },
+    );
+    assert.equal(insert.mock.callCount() + select.mock.callCount(), 0);
   });
 
   it("refuse une insertion qui ne renvoie aucune ligne", async () => {

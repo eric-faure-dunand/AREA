@@ -114,10 +114,10 @@ Public. MVP. Client : web et mobile. Utilisé par WC7, WB3, WB5, WB6, WB7, C11 (
 | Route | Client | Envoyé | Réponse | Erreurs | Quand | Tâche |
 |---|---|---|---|---|---|---|
 | `GET /api/services` | Web, mobile | — | `200 [{ serviceId, status, account }]` ; `status` : `connected`, `not_connected`, `reconnect_required`, `not_required` | `401` | MVP | C11, WB3, M13 |
-| `POST /api/services/{serviceId}/connect` | Web, mobile | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` ; `409 CONNECTION_NOT_REQUIRED` (service sans connexion, comme NASA) | MVP | C11, M14 |
+| `POST /api/services/{serviceId}/connect` | Web, mobile | `{ returnTo }` | `200 { authorizationUrl }` (ticket à usage unique, C6) | `404 UNKNOWN_SERVICE` ; `409 CONNECTION_NOT_REQUIRED` (service sans connexion, comme NASA) ; `503 SERVICE_UNAVAILABLE` (connexion non configurée sur le serveur) | MVP | C11, M14 |
 | `DELETE /api/services/{serviceId}` | Web | — | `204` | `404 UNKNOWN_SERVICE` | Final | C11 |
 
-Retour après autorisation : page `returnTo` (section 8), avec le service connecté ou `ACCESS_DENIED` / `CONNECTION_FAILED`. Depuis le mobile, le retour se fait par un lien vers l'application (M14).
+Retour après autorisation (C5) : page `returnTo` (section 8, `/services` par défaut), avec `connected={serviceId}` ou `error=ACCESS_DENIED|CONNECTION_FAILED&service={serviceId}`. Depuis le mobile, le retour se fait par le lien `area://services/callback`, avec les mêmes paramètres (M14). Un ticket inconnu ou déjà utilisé ne dit pas quel client l'a demandé : le retour se fait alors sur `/services` du web, avec `CONNECTION_FAILED`.
 
 Au MVP, la connexion d'un service est aussi possible depuis le mobile ; seule la déconnexion (`DELETE`) reste au Final.
 

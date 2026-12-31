@@ -1,18 +1,16 @@
-import { Transform, Type } from "class-transformer";
-import { IsObject, IsString, Length, ValidateNested } from "class-validator";
-import { WorkflowDefinitionDto } from "./workflowDefinition.dto";
+import { Transform } from "class-transformer";
+import { IsString, Length } from "class-validator";
+import { ValidateWorkflowDto } from "./validateWorkflow.dto";
 
-/** Corps de la création d'un workflow : son nom et sa définition. */
-export class SaveWorkflowDto {
+/**
+ * Corps de la création d'un workflow : sa définition, contrôlée comme pour la
+ * validation à blanc, et son nom.
+ */
+export class SaveWorkflowDto extends ValidateWorkflowDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === "string" ? value.trim() : value,
   )
   @IsString()
   @Length(1, 100)
   name: string;
-
-  @IsObject()
-  @ValidateNested()
-  @Type(() => WorkflowDefinitionDto)
-  definition: WorkflowDefinitionDto;
 }

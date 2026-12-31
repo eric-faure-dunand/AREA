@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { parsePublicOrigin } from "../../common/config/publicOrigin";
 import { INTERNAL_ERROR } from "../../common/errors/internalError";
 import { INVALID_REQUEST } from "../../common/validation/apiValidation.pipe";
 import { RefreshSessionDto } from "../dto/refreshSession.dto";
@@ -217,17 +218,11 @@ function assertOrigin(
 }
 
 function getWebOrigin(config: ConfigService, isSecure: boolean): string {
-  const configured = config.get<unknown>("WEB_ORIGIN");
-  const origin = typeof configured === "string" ? URL.parse(configured) : null;
-  if (
-    !origin ||
-    (origin.protocol !== "https:" &&
-      (isSecure || origin.protocol !== "http:")) ||
-    origin.href !== `${origin.origin}/`
-  ) {
+  const origin = parsePublicOrigin(config.get<unknown>("WEB_ORIGIN"), isSecure);
+  if (origin === null) {
     throw new InternalServerErrorException(INTERNAL_ERROR);
   }
-  return origin.origin;
+  return origin;
 }
 
 export function presentSession(

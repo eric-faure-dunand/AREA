@@ -5,7 +5,7 @@ import { describe, it, mock } from "node:test";
 import { HttpException } from "@nestjs/common";
 import { workflows } from "../../db/schema";
 import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
-import { DECLARED_SERVICES } from "../../src/connectors/declaredServices";
+import { DECLARED_SERVICES } from "../../src/connectors/declaredConnectors";
 import { DatabaseService } from "../../src/database/database.service";
 import { SaveWorkflowDto } from "../../src/workflows/dto/saveWorkflow.dto";
 import { WorkflowsService } from "../../src/workflows/workflows.service";

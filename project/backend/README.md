@@ -296,15 +296,16 @@ le travail restant.
   moteur disponibles. La disponibilité opérationnelle des connecteurs
   reste à vérifier lors de ces essais.
 
-### Enregistrement et relecture des workflows (#119)
+### Enregistrement, validation et relecture des workflows (#119, #120)
 
-Deux routes privées, protégées par le garde U8, enregistrent et relisent
-les workflows du compte de la session :
+Trois routes privées, protégées par le garde U8, enregistrent, valident et
+relisent les workflows du compte de la session :
 
-| Route                     | Corps                  | Réponse                                                     |
-| ------------------------- | ---------------------- | ----------------------------------------------------------- |
-| `POST /api/workflows`     | `{ name, definition }` | `201 { id, name, enabled, state, definition, updatedAt }`   |
-| `GET /api/workflows/{id}` | —                      | `200`, même forme ; `404 WORKFLOW_NOT_FOUND` si introuvable |
+| Route                          | Corps                  | Réponse                                                     |
+| ------------------------------ | ---------------------- | ----------------------------------------------------------- |
+| `POST /api/workflows`          | `{ name, definition }` | `201 { id, name, enabled, state, definition, updatedAt }`   |
+| `POST /api/workflows/validate` | `{ definition }`       | `200 { valid: true }`, sans rien enregistrer                |
+| `GET /api/workflows/{id}`      | —                      | `200`, même forme ; `404 WORKFLOW_NOT_FOUND` si introuvable |
 
 - `name` : espaces de début et de fin retirés, puis 1 à 100 caractères.
 - `definition` : forme imbriquée du [modèle](src/workflows/workflowDefinition.ts),
@@ -323,9 +324,25 @@ La réponse de `POST` est la ligne écrite : elle montre ce qui a été stocké.
 Le choix de cette structure et les mesures sont dans
 [C12.md, preuve 2](../../doc/RNCP/C12.md#preuve-2--persistance-dun-workflow).
 
-Les règles de validation du contenu (`422 WORKFLOW_INVALID`) relèvent de
-[#120](https://github.com/eric-faure-dunand/AREA/issues/120). La liste,
-la modification, l'activation et la suppression restent à livrer.
+Une définition de forme correcte passe ensuite les règles de contenu de
+[workflowValidation.ts](src/workflows/workflowValidation.ts) (ME3), à la
+création comme à la validation à blanc. Une règle enfreinte donne
+`422 WORKFLOW_INVALID` avant toute écriture, avec tous les problèmes dans
+`details` :
+
+| `rule`              | Cas                                                      |
+| ------------------- | -------------------------------------------------------- |
+| `NO_REACTION`       | Aucune réaction dans tout le workflow (sans `nodeId`)    |
+| `DUPLICATE_NODE_ID` | Identifiant porté par deux nœuds, signalé une seule fois |
+
+Une branche vide reste valide. Les formes que le modèle ne permet pas
+d'écrire (second trigger, seconde condition, condition imbriquée, branches
+qui fusionnent) sont refusées avant, en `400`. Ce module ne dépend pas de
+NestJS : une nouvelle règle (composants avec CX-1, références avec ME4)
+s'ajoute à `WORKFLOW_CHECKS`. Le choix est justifié dans
+[C8.md, preuve 2](../../doc/RNCP/C8.md#preuve-2--validation-dun-workflow-à-lenregistrement).
+
+La liste, la modification, l'activation et la suppression restent à livrer.
 
 ## Boîte mail de développement
 
@@ -570,15 +587,16 @@ src/
 ├── serviceConnections/ Écriture atomique des connexions déléguées
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
-    ├── workflows.service.ts    Enregistrement et relecture en base
-    ├── workflows.controller.ts Routes POST /api/workflows et GET /api/workflows/{id}
+    ├── workflowValidation.ts   Règles de contenu, sans framework (422 WORKFLOW_INVALID)
+    ├── workflows.service.ts    Validation, enregistrement et relecture en base
+    ├── workflows.controller.ts Routes POST /api/workflows, POST /api/workflows/validate, GET /api/workflows/{id}
     └── dto/                    DTO de frontière (forme du JSON reçu) et de réponse
 test/
 ├── listenPort.spec.ts   Tests unitaires du calcul du port
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
 ├── serviceConnections/ Tests du remplacement des connexions
-├── workflows/           Tests du modèle, des DTO, des routes et de la persistance, formes interdites à la compilation, mesures
+├── workflows/           Tests du modèle, des DTO, de la validation, des routes et de la persistance, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```
 

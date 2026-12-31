@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { parsePublicOrigin } from "../common/config/publicOrigin";
-import { ConnectorRegistry } from "../connectors/connectorRegistry";
+import { ConnectorRegistry } from "../connectors/connectors.module";
 import {
   ComponentAuthorization,
   SERVICE_AUTHORIZATIONS,

@@ -31,6 +31,11 @@ const VALIDATION_ERROR = {
   code: "VALIDATION_ERROR",
   message: "Invalid request",
 };
+const NO_REACTION = {
+  code: "WORKFLOW_INVALID",
+  message: "Invalid workflow",
+  details: [{ rule: "NO_REACTION" }],
+};
 
 interface WorkflowResponse {
   id: string;
@@ -157,10 +162,56 @@ describe("Enregistrement et relecture des workflows sur PostgreSQL", () => {
     assert.equal((await read(created.id)).name, "Workflow d'Alice");
   });
 
-  it("n'enregistre rien quand le corps est refusé", async () => {
-    const [before] = await database.db
+  async function workflowCount(): Promise<number> {
+    const [{ total }] = await database.db
       .select({ total: count() })
       .from(workflows);
+    return total;
+  }
+
+  it("refuse en 422 un contenu invalide sans rien enregistrer", async () => {
+    const before = await workflowCount();
+    const duplicated = chainWorkflow(2);
+    duplicated.reactions[1].id = "node_1";
+    await server()
+      .post("/api/workflows")
+      .send({ name: "Workflow", definition: chainWorkflow(0) })
+      .expect(422)
+      .expect(NO_REACTION);
+    await server()
+      .post("/api/workflows")
+      .send({ name: "Workflow", definition: duplicated })
+      .expect(422)
+      .expect({
+        code: "WORKFLOW_INVALID",
+        message: "Invalid workflow",
+        details: [{ nodeId: "node_1", rule: "DUPLICATE_NODE_ID" }],
+      });
+    assert.equal(await workflowCount(), before);
+  });
+
+  it("valide à blanc avec les règles de l'enregistrement, sans rien écrire", async () => {
+    const before = await workflowCount();
+    await server()
+      .post("/api/workflows/validate")
+      .send({ definition: finalWorkflow() })
+      .expect(200)
+      .expect({ valid: true });
+    await server()
+      .post("/api/workflows/validate")
+      .send({ definition: chainWorkflow(0) })
+      .expect(422)
+      .expect(NO_REACTION);
+    await server()
+      .post("/api/workflows/validate")
+      .send({ definition: { ...mvpWorkflow(), version: 2 } })
+      .expect(400)
+      .expect(VALIDATION_ERROR);
+    assert.equal(await workflowCount(), before);
+  });
+
+  it("n'enregistre rien quand le corps est refusé", async () => {
+    const before = await workflowCount();
     for (const body of [
       { name: "", definition: mvpWorkflow() },
       { name: "Workflow", definition: { ...mvpWorkflow(), version: 2 } },
@@ -172,9 +223,6 @@ describe("Enregistrement et relecture des workflows sur PostgreSQL", () => {
         .expect(400)
         .expect(VALIDATION_ERROR);
     }
-    assert.deepEqual(
-      await database.db.select({ total: count() }).from(workflows),
-      [before],
-    );
+    assert.equal(await workflowCount(), before);
   });
 });

@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ConfigService } from "@nestjs/config";
 import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
+import { DECLARED_SERVICES } from "../../src/connectors/declaredConnectors";
 import { OAuthClientsService } from "../../src/serviceOAuth/oauthClients.service";
 import {
   OAuthProvider,
   OAuthServiceId,
 } from "../../src/serviceOAuth/oauthProvider";
-import { component, exampleRegistry } from "../connectors/exampleServices";
+import { component } from "../connectors/componentFixture";
 
 const SETTINGS = {
   SERVER_PUBLIC_URL: "https://api.example.test",
@@ -32,7 +33,7 @@ function provider(serviceId: OAuthServiceId): OAuthProvider {
 
 function clients(
   settings: Record<string, string | undefined> = SETTINGS,
-  registry = exampleRegistry(),
+  registry = new ConnectorRegistry(DECLARED_SERVICES),
 ) {
   return new OAuthClientsService(new ConfigService(settings), registry, [
     provider("google"),
@@ -63,6 +64,8 @@ describe("OAuthClientsService", () => {
     assert.equal(
       params.scope,
       [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/calendar.events.readonly",
         "https://www.googleapis.com/auth/gmail.send",
         "https://www.googleapis.com/auth/calendar.events.owned",
       ].join(" "),
@@ -73,22 +76,26 @@ describe("OAuthClientsService", () => {
     assert.equal(authorizationParams(clients(), "github").scope, undefined);
   });
 
-  it("demande une seule fois une portée partagée par deux composants", () => {
+  it("demande une seule fois une portée partagée par plusieurs composants", () => {
+    assert.equal(
+      authorizationParams(clients(), "instagram").scope,
+      "instagram_business_basic instagram_business_manage_comments instagram_business_content_publish",
+    );
+  });
+
+  it("ne demande que les portées des composants déclarés", () => {
     const registry = new ConnectorRegistry([
       {
         id: "instagram",
         name: { fr: "Instagram", en: "Instagram" },
         description: { fr: "Instagram", en: "Instagram" },
-        actions: [
-          component("instagram_post_published"),
-          component("instagram_comment_received"),
-        ],
+        actions: [component("instagram_post_published")],
         reactions: [],
       },
     ]);
     assert.equal(
       authorizationParams(clients(SETTINGS, registry), "instagram").scope,
-      "instagram_business_basic instagram_business_manage_comments",
+      "instagram_business_basic",
     );
   });
 

@@ -105,21 +105,28 @@ describe("OAuthClient", () => {
     assert.equal(body.has("code_verifier"), false);
   });
 
-  it("utilise la lecture propre au fournisseur", async () => {
+  it("remet la réponse et le contexte à la lecture propre au fournisseur", async () => {
     respond({ webhook: { url: "https://discord.example.test/webhook" } });
-    const toConnection = mock.fn(() => ({
-      credentials: { webhookUrl: "https://discord.example.test/webhook" },
-      scopes: ["webhook.incoming"],
-      expiresAt: null,
-      account: "Salon",
-    }));
+    const toConnection = mock.fn<NonNullable<OAuthProvider["toConnection"]>>(
+      () =>
+        Promise.resolve({
+          credentials: { webhookUrl: "https://discord.example.test/webhook" },
+          scopes: ["webhook.incoming"],
+          expiresAt: null,
+          account: "Salon",
+        }),
+    );
     const client = new OAuthClient({ ...PROVIDER, toConnection }, SETTINGS);
     const obtained = await client.obtainConnection("code", null);
     assert.equal(obtained.account, "Salon");
-    assert.deepEqual(toConnection.mock.calls[0].arguments, [
-      { webhook: { url: "https://discord.example.test/webhook" } },
-      SETTINGS.scopes,
-    ]);
+    const [response, context] = toConnection.mock.calls[0].arguments;
+    assert.deepEqual(response, {
+      webhook: { url: "https://discord.example.test/webhook" },
+    });
+    assert.deepEqual(context.requestedScopes, SETTINGS.scopes);
+    assert.equal(context.clientId, "client-factice");
+    assert.equal(context.clientSecret, "secret-factice");
+    assert.equal(context.fetchJson, fetchJson);
   });
 
   it("sépare les portées avec le séparateur du fournisseur", () => {

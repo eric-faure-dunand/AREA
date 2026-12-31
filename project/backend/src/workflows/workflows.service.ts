@@ -2,17 +2,26 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import { and, eq } from "drizzle-orm";
 import { workflows } from "../../db/schema";
 import { INTERNAL_ERROR } from "../common/errors/internalError";
 import { DatabaseService } from "../database/database.service";
 import { SaveWorkflowDto } from "./dto/saveWorkflow.dto";
+import { ValidationResultDto } from "./dto/validationResult.dto";
 import { WorkflowDto } from "./dto/workflow.dto";
+import { WorkflowDefinition } from "./workflowDefinition";
+import { validateWorkflowDefinition } from "./workflowValidation";
 
 const WORKFLOW_NOT_FOUND = {
   code: "WORKFLOW_NOT_FOUND",
   message: "Workflow not found",
+};
+
+const WORKFLOW_INVALID = {
+  code: "WORKFLOW_INVALID",
+  message: "Invalid workflow",
 };
 
 const WORKFLOW_COLUMNS = {
@@ -29,15 +38,24 @@ function toWorkflowDto(row: WorkflowRow): WorkflowDto {
   return { ...row, state: row.enabled ? "active" : "inactive" };
 }
 
+/** Refuse, avant toute écriture, une définition qui enfreint une règle de contenu. */
+function assertValidDefinition(definition: WorkflowDefinition): void {
+  const details = validateWorkflowDefinition(definition);
+  if (details.length > 0) {
+    throw new UnprocessableEntityException({ ...WORKFLOW_INVALID, details });
+  }
+}
+
 @Injectable()
 export class WorkflowsService {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Enregistre la définition en un seul document ; le workflow est créé
+   * Enregistre une définition valide en un seul document ; le workflow est créé
    * désactivé. La réponse vient de la ligne écrite, donc de ce qui a été stocké.
    */
   async create(userId: string, input: SaveWorkflowDto): Promise<WorkflowDto> {
+    assertValidDefinition(input.definition);
     let rows: WorkflowRow[];
     try {
       rows = await this.databaseService.db
@@ -53,6 +71,12 @@ export class WorkflowsService {
       throw new InternalServerErrorException(INTERNAL_ERROR);
     }
     return toWorkflowDto(row);
+  }
+
+  /** Validation à blanc : les règles de l'enregistrement, sans rien écrire. */
+  validate(definition: WorkflowDefinition): ValidationResultDto {
+    assertValidDefinition(definition);
+    return { valid: true };
   }
 
   /** Relit un workflow du compte ; celui d'un autre compte est introuvable. */

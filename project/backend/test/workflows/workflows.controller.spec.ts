@@ -6,6 +6,7 @@ import {
   INestApplication,
   NotFoundException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
@@ -14,7 +15,7 @@ import { AppModule } from "../../src/app.module";
 import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
 import { SaveWorkflowDto } from "../../src/workflows/dto/saveWorkflow.dto";
 import { WorkflowsService } from "../../src/workflows/workflows.service";
-import { mvpWorkflow } from "./workflowExamples";
+import { chainWorkflow, mvpWorkflow } from "./workflowExamples";
 
 const USER_ID = "c0a8012e-7f6e-4ebe-88a5-184aea10a9ce";
 const WORKFLOW_ID = "5b2f8a8e-3c1d-4f6a-9b7e-2d4c6e8f0a1b";
@@ -37,6 +38,11 @@ const WORKFLOW_NOT_FOUND = {
   code: "WORKFLOW_NOT_FOUND",
   message: "Workflow not found",
 };
+const WORKFLOW_INVALID = {
+  code: "WORKFLOW_INVALID",
+  message: "Invalid workflow",
+  details: [{ rule: "NO_REACTION" }],
+};
 
 describe("Routes /api/workflows", () => {
   let app: INestApplication<App>;
@@ -44,6 +50,9 @@ describe("Routes /api/workflows", () => {
     Promise.resolve(WORKFLOW),
   );
   const get = mock.fn<WorkflowsService["get"]>(() => Promise.resolve(WORKFLOW));
+  const validate = mock.fn<WorkflowsService["validate"]>(() => ({
+    valid: true,
+  }));
   const authenticate = mock.fn<SessionAuthenticationService["authenticate"]>(
     () =>
       Promise.resolve({
@@ -55,7 +64,7 @@ describe("Routes /api/workflows", () => {
   before(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(WorkflowsService)
-      .useValue({ create, get })
+      .useValue({ create, get, validate })
       .overrideProvider(SessionAuthenticationService)
       .useValue({ authenticate })
       .compile();
@@ -68,7 +77,7 @@ describe("Routes /api/workflows", () => {
   });
 
   beforeEach(() => {
-    for (const method of [create, get, authenticate]) {
+    for (const method of [create, get, validate, authenticate]) {
       method.mock.resetCalls();
     }
   });
@@ -107,6 +116,49 @@ describe("Routes /api/workflows", () => {
     assert.equal(create.mock.callCount(), 0);
   });
 
+  it("valide une définition à blanc et répond 200", async () => {
+    await request(app.getHttpServer())
+      .post("/api/workflows/validate")
+      .send({ definition: mvpWorkflow() })
+      .expect(200)
+      .expect({ valid: true });
+    const [definition] = validate.mock.calls[0].arguments;
+    assert.deepEqual(JSON.parse(JSON.stringify(definition)), mvpWorkflow());
+  });
+
+  it("refuse un corps de validation mal formé sans appeler le service", async () => {
+    for (const body of [
+      {},
+      { definition: { ...mvpWorkflow(), condition: [] } },
+      { name: "Workflow", definition: mvpWorkflow() },
+    ]) {
+      await request(app.getHttpServer())
+        .post("/api/workflows/validate")
+        .send(body)
+        .expect(400)
+        .expect(VALIDATION_ERROR);
+    }
+    assert.equal(validate.mock.callCount(), 0);
+  });
+
+  it("transmet WORKFLOW_INVALID et ses détails à la création et à la validation", async () => {
+    const invalid = new UnprocessableEntityException(WORKFLOW_INVALID);
+    create.mock.mockImplementationOnce(() => Promise.reject(invalid));
+    await request(app.getHttpServer())
+      .post("/api/workflows")
+      .send({ name: "Workflow", definition: chainWorkflow(0) })
+      .expect(422)
+      .expect(WORKFLOW_INVALID);
+    validate.mock.mockImplementationOnce(() => {
+      throw invalid;
+    });
+    await request(app.getHttpServer())
+      .post("/api/workflows/validate")
+      .send({ definition: chainWorkflow(0) })
+      .expect(422)
+      .expect(WORKFLOW_INVALID);
+  });
+
   it("relit le workflow demandé pour le compte de la session", async () => {
     await request(app.getHttpServer())
       .get(`/api/workflows/${WORKFLOW_ID}`)
@@ -136,7 +188,7 @@ describe("Routes /api/workflows", () => {
       .expect(WORKFLOW_NOT_FOUND);
   });
 
-  it("exige une session sur les deux routes", async () => {
+  it("exige une session sur les trois routes", async () => {
     const rejectSession = () =>
       Promise.reject(new UnauthorizedException(UNAUTHENTICATED));
     authenticate.mock.mockImplementationOnce(rejectSession);
@@ -147,10 +199,17 @@ describe("Routes /api/workflows", () => {
       .expect(UNAUTHENTICATED);
     authenticate.mock.mockImplementationOnce(rejectSession);
     await request(app.getHttpServer())
+      .post("/api/workflows/validate")
+      .send({ definition: mvpWorkflow() })
+      .expect(401)
+      .expect(UNAUTHENTICATED);
+    authenticate.mock.mockImplementationOnce(rejectSession);
+    await request(app.getHttpServer())
       .get(`/api/workflows/${WORKFLOW_ID}`)
       .expect(401)
       .expect(UNAUTHENTICATED);
     assert.equal(create.mock.callCount(), 0);
+    assert.equal(validate.mock.callCount(), 0);
     assert.equal(get.mock.callCount(), 0);
   });
 });

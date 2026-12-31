@@ -29,4 +29,5 @@ AREA_TEST_POSTGRES_SOCKET="$TEST_DIR" node --test \
   dist/test/db/schema.integration.js dist/test/database/database.integration.js \
   dist/test/auth/auth.integration.js dist/test/auth/accountConfirmation.integration.js \
   dist/test/serviceConnections/serviceConnections.integration.js \
-  dist/test/workflows/workflows.integration.js
+  dist/test/workflows/workflows.integration.js \
+  dist/test/serviceOAuth/serviceOAuth.integration.js

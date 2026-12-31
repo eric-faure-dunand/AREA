@@ -173,7 +173,7 @@ Duplication (WC9) : `GET` puis `POST`, pas de route dédiée.
 
 Livré par le serveur ([#119](https://github.com/eric-faure-dunand/AREA/issues/119)) : `POST /api/workflows` et `GET /api/workflows/{id}`. `name` perd ses espaces de début et de fin, puis compte de 1 à 100 caractères. Un workflow créé est désactivé : `enabled: false`, `state: "inactive"` ; `state` vaut `"active"` une fois activé, et `"paused"` reste à définir (Q5). Le workflow d'un autre compte répond `404 WORKFLOW_NOT_FOUND`, comme un identifiant inconnu.
 
-Livré par le serveur ([#120](https://github.com/eric-faure-dunand/AREA/issues/120)) : `POST /api/workflows/validate` répond `200 { valid: true }`. Cette route et `POST /api/workflows` appliquent les mêmes règles du §6.3 et répondent `422 WORKFLOW_INVALID`, avec tous les problèmes à la fois, sans rien enregistrer. Règles appliquées : `NO_REACTION` et `DUPLICATE_NODE_ID`. Les règles des composants arriveront avec le registre des connecteurs (CX-1), celles des paramètres, des références et des opérateurs avec ME4.
+Livré par le serveur ([#120](https://github.com/eric-faure-dunand/AREA/issues/120)) : `POST /api/workflows/validate` répond `200 { valid: true }`. Cette route et `POST /api/workflows` appliquent les mêmes règles du §6.3 et répondent `422 WORKFLOW_INVALID`, avec tous les problèmes à la fois, sans rien enregistrer. Règles appliquées : `NO_REACTION` et `DUPLICATE_NODE_ID`, puis `UNKNOWN_COMPONENT` et `WRONG_COMPONENT_KIND` depuis le registre des connecteurs ([#123](https://github.com/eric-faure-dunand/AREA/issues/123), CX-1). Les composants déclarés sont `nasa_apod_published` et `discord_send_message`. Les règles des paramètres, des références et des opérateurs arriveront avec ME4.
 
 ### 6.3 Erreurs de validation
 

@@ -8,18 +8,18 @@ Ce catalogue précise les composants des six services retenus dans [SERVICES_SEL
 - Une **REAction** exécute une tâche dans un service. Ses résultats peuvent, lorsqu'ils existent, être réutilisés par les étapes suivantes.
 - Chaque service propose au moins **deux composants**. Un composant peut être une Action ou une REAction : Open-Meteo et NASA étant en lecture seule, leurs composants sont des Actions.
 - Le catalogue compte **21 composants** : 14 Actions et 7 REActions. Les six services et leurs composants sont destinés aux deux clients ; le seuil devra être vérifié sur le client le moins complet une fois les connecteurs implémentés.
-- Les noms entre backticks sont des identifiants proposés, pas encore un contrat d'API. Les clés indiquées sont celles que les workflows peuvent référencer. Les paramètres et clés définitifs seront confirmés avec les API au moment de l'implémentation.
+- Les clés indiquées sont celles que les workflows peuvent référencer. Les paramètres, leurs types et les clés publiées sont déclarés par le serveur, dans le dossier de chaque service ([src/connectors](../../project/backend/src/connectors), [#224](https://github.com/eric-faure-dunand/AREA/issues/224)) ; ce catalogue en reste le résumé.
 
 ## GitHub — 6 composants
 
-L'accès se fait via OAuth2. L'utilisateur choisit les dépôts à surveiller et le dépôt cible des REActions.
+L'accès se fait via OAuth2. Chaque Action surveille un dépôt ; chaque REAction désigne son dépôt cible. Pour plusieurs dépôts, l'utilisateur crée plusieurs workflows.
 
 | Identifiant | Type | Paramètres et données publiées | Usage concret |
 |---|---|---|---|
-| `github_issue_opened` | Action | Dépôts surveillés ; publie `issue_number`, `issue_title`, `issue_url`, `author` et `repository`. | Lorsqu'une issue est créée sur le dépôt AREA, envoyer un message dans le salon d'équipe. |
-| `github_issue_assigned_to_me` | Action | Dépôts surveillés ; ne déclenche que si l'issue est assignée à l'utilisateur ; publie `issue_number`, `issue_title`, `issue_url` et `repository`. | Ajouter une issue qui m'est assignée à mon agenda pour ne pas oublier de la traiter. |
-| `github_review_requested` | Action | Dépôts surveillés ; publie `pr_number`, `pr_title`, `pr_url`, `author` et `base_branch`. | Avertir le reviewer et distinguer une demande de review vers `prod` d'une autre demande. |
-| `github_pull_request_merged` | Action | Dépôts et branches surveillés ; publie `pr_number`, `pr_title`, `pr_url`, `base_branch` et `author`. | Annoncer dans Discord la fusion d'une PR importante. |
+| `github_issue_opened` | Action | Dépôt surveillé (`propriétaire/nom`) ; publie `issue_number`, `issue_title`, `issue_url`, `author` et `repository`. | Lorsqu'une issue est créée sur le dépôt AREA, envoyer un message dans le salon d'équipe. |
+| `github_issue_assigned_to_me` | Action | Dépôt surveillé (`propriétaire/nom`) ; ne déclenche que si l'issue est assignée à l'utilisateur ; publie `issue_number`, `issue_title`, `issue_url` et `repository`. | Ajouter une issue qui m'est assignée à mon agenda pour ne pas oublier de la traiter. |
+| `github_review_requested` | Action | Dépôt surveillé (`propriétaire/nom`) ; publie `pr_number`, `pr_title`, `pr_url`, `author` et `base_branch`. | Avertir le reviewer et distinguer une demande de review vers `prod` d'une autre demande. |
+| `github_pull_request_merged` | Action | Dépôt surveillé et branche cible facultative ; publie `pr_number`, `pr_title`, `pr_url`, `base_branch` et `author`. | Annoncer dans Discord la fusion d'une PR importante. |
 | `github_create_issue` | REAction | Dépôt cible, titre et corps ; publie `issue_number` et `issue_url`. | Créer automatiquement une issue de suivi à partir d'un événement reçu dans un autre service. |
 | `github_comment_on_issue_or_pr` | REAction | Issue ou PR cible et texte du commentaire. | Ajouter sur la PR un commentaire contenant le lien d'un événement d'agenda créé dans le même workflow. |
 
@@ -61,8 +61,8 @@ Le service est consulté sans compte utilisateur ni clé d'API. Ces Actions sont
 
 | Identifiant | Type | Paramètres et données publiées | Usage concret |
 |---|---|---|---|
-| `weather_rain_forecast` | Action | Lieu, période et seuil de probabilité ; publie `forecast_time`, `precipitation_probability` et `location`. | Si une forte probabilité de pluie est prévue demain matin, prévenir l'utilisateur dans Discord. |
-| `weather_temperature_below_threshold` | Action | Lieu, période et seuil en degrés Celsius ; publie `forecast_time`, `temperature` et `location`. | Avertir l'utilisateur lorsqu'une température basse est prévue avant son trajet. |
+| `weather_rain_forecast` | Action | Latitude et longitude, période (heures à venir) et seuil de probabilité ; publie `forecast_time`, `precipitation_probability` et `location`. | Si une forte probabilité de pluie est prévue demain matin, prévenir l'utilisateur dans Discord. |
+| `weather_temperature_below_threshold` | Action | Latitude et longitude, période (heures à venir) et seuil en degrés Celsius ; publie `forecast_time`, `temperature` et `location`. | Avertir l'utilisateur lorsqu'une température basse est prévue avant son trajet. |
 
 ## NASA — Astronomy Picture of the Day — 2 composants
 

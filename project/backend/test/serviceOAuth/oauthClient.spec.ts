@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, describe, it, mock } from "node:test";
-import { OAuthClient } from "../../src/serviceOAuth/oauthClient";
+import { fetchJson, OAuthClient } from "../../src/serviceOAuth/oauthClient";
 import {
   OAuthProvider,
   TokenResponseError,
@@ -140,5 +140,40 @@ describe("OAuthClient", () => {
       Promise.resolve(new Response("<html>", { status: 200 })),
     );
     await assert.rejects(client.obtainConnection("code", null), SyntaxError);
+  });
+});
+
+describe("fetchJson", () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it("fait un GET JSON par défaut et garde les en-têtes du fournisseur", async () => {
+    const fetch = respond({ login: "octocat" });
+    assert.deepEqual(
+      await fetchJson("https://api.example.test/user", {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "AREA",
+        },
+      }),
+      { login: "octocat" },
+    );
+    const [url, init] = fetch.mock.calls[0].arguments;
+    assert.equal(url, "https://api.example.test/user");
+    assert.equal(init?.method, "GET");
+    assert.equal(init.body, undefined);
+    assert.deepEqual(init.headers, {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "AREA",
+    });
+  });
+
+  it("refuse une réponse en erreur", async () => {
+    respond({ error: "bad_verification_code" }, 401);
+    await assert.rejects(
+      fetchJson("https://api.example.test/user"),
+      TokenResponseError,
+    );
   });
 });

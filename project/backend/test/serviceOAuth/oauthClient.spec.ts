@@ -122,6 +122,15 @@ describe("OAuthClient", () => {
     ]);
   });
 
+  it("sépare les portées avec le séparateur du fournisseur", () => {
+    const client = new OAuthClient(
+      { ...PROVIDER, scopeSeparator: "," },
+      SETTINGS,
+    );
+    const url = new URL(client.authorizationUrl("etat", null));
+    assert.equal(url.searchParams.get("scope"), "portee-a,portee-b");
+  });
+
   it("refuse une réponse en erreur, non JSON ou qui n'est pas un objet", async () => {
     const client = new OAuthClient(PROVIDER, SETTINGS);
     for (const [body, status] of [

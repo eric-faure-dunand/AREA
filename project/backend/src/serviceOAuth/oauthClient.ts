@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import {
+  JsonObject,
+  JsonRequest,
   ObtainedConnection,
   OAuthProvider,
   standardConnection,
-  TokenResponse,
   TokenResponseError,
 } from "./oauthProvider";
 
-const TOKEN_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 /** Réglages du client, lus de la configuration du serveur. */
 export interface OAuthClientSettings {
@@ -18,8 +19,30 @@ export interface OAuthClientSettings {
   scopes: readonly string[];
 }
 
-function isRecord(value: unknown): value is TokenResponse {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Requête JSON vers un fournisseur : délai maximal, aucune redirection suivie. */
+export async function fetchJson(
+  url: string,
+  request: JsonRequest = {},
+): Promise<JsonObject> {
+  const response = await fetch(url, {
+    method: request.method ?? "GET",
+    headers: { Accept: "application/json", ...request.headers },
+    body: request.body,
+    redirect: "error",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new TokenResponseError();
+  }
+  const payload: unknown = await response.json();
+  if (!isRecord(payload)) {
+    throw new TokenResponseError();
+  }
+  return payload;
 }
 
 /** Client OAuth2 d'un service : adresse d'autorisation et échange du code. */
@@ -67,10 +90,10 @@ export class OAuthClient {
     return toConnection(response, this.settings.scopes);
   }
 
-  private async exchangeCode(
+  private exchangeCode(
     code: string,
     verifier: string | null,
-  ): Promise<TokenResponse> {
+  ): Promise<JsonObject> {
     const body = new URLSearchParams({
       grant_type: "authorization_code",
       code,
@@ -81,20 +104,6 @@ export class OAuthClient {
     if (verifier !== null) {
       body.set("code_verifier", verifier);
     }
-    const response = await fetch(this.provider.tokenUrl, {
-      method: "POST",
-      headers: { Accept: "application/json" },
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      throw new TokenResponseError();
-    }
-    const payload: unknown = await response.json();
-    if (!isRecord(payload)) {
-      throw new TokenResponseError();
-    }
-    return payload;
+    return fetchJson(this.provider.tokenUrl, { method: "POST", body });
   }
 }

@@ -23,8 +23,8 @@ export function isOAuthService(
   return SERVICE_AUTHORIZATIONS[serviceId].connection === "oauth2";
 }
 
-/** Réponse JSON du point de jeton, telle que le fournisseur l'a envoyée. */
-export type TokenResponse = Readonly<Record<string, unknown>>;
+/** Objet JSON reçu d'un fournisseur (point de jeton ou API). */
+export type JsonObject = Readonly<Record<string, unknown>>;
 
 /** Ce que la connexion conserve après l'échange du code. */
 export interface ObtainedConnection {
@@ -32,6 +32,13 @@ export interface ObtainedConnection {
   scopes: string[];
   expiresAt: Date | null;
   account: string | null;
+}
+
+/** Options d'une requête JSON vers un fournisseur. */
+export interface JsonRequest {
+  method?: "GET" | "POST";
+  headers?: Readonly<Record<string, string>>;
+  body?: URLSearchParams;
 }
 
 /**
@@ -48,7 +55,7 @@ export interface OAuthProvider {
   authorizationParams?: Readonly<Record<string, string>>;
   /** Lit la réponse du point de jeton ; `standardConnection` par défaut. */
   toConnection?: (
-    response: TokenResponse,
+    response: JsonObject,
     requestedScopes: readonly string[],
   ) => ObtainedConnection;
 }
@@ -68,7 +75,7 @@ export class TokenResponseError extends Error {
  * est obligatoire, le reste est facultatif.
  */
 export function standardConnection(
-  response: TokenResponse,
+  response: JsonObject,
   requestedScopes: readonly string[],
 ): ObtainedConnection {
   const accessToken = response.access_token;

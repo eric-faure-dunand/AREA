@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ConnectionContext,
   JsonObject,
   JsonRequest,
   ObtainedConnection,
@@ -45,6 +46,13 @@ export async function fetchJson(
   return payload;
 }
 
+function readStandard(
+  response: JsonObject,
+  context: ConnectionContext,
+): Promise<ObtainedConnection> {
+  return Promise.resolve(standardConnection(response, context.requestedScopes));
+}
+
 /** Client OAuth2 d'un service : adresse d'autorisation et échange du code. */
 export class OAuthClient {
   constructor(
@@ -86,25 +94,27 @@ export class OAuthClient {
     code: string,
     verifier: string | null,
   ): Promise<ObtainedConnection> {
-    const response = await this.exchangeCode(code, verifier);
-    const toConnection = this.provider.toConnection ?? standardConnection;
-    return toConnection(response, this.settings.scopes);
-  }
-
-  private exchangeCode(
-    code: string,
-    verifier: string | null,
-  ): Promise<JsonObject> {
+    const { clientId, clientSecret, redirectUri, scopes } = this.settings;
     const body = new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      redirect_uri: this.settings.redirectUri,
-      client_id: this.settings.clientId,
-      client_secret: this.settings.clientSecret,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      client_secret: clientSecret,
     });
     if (verifier !== null) {
       body.set("code_verifier", verifier);
     }
-    return fetchJson(this.provider.tokenUrl, { method: "POST", body });
+    const response = await fetchJson(this.provider.tokenUrl, {
+      method: "POST",
+      body,
+    });
+    const toConnection = this.provider.toConnection ?? readStandard;
+    return toConnection(response, {
+      requestedScopes: scopes,
+      clientId,
+      clientSecret,
+      fetchJson,
+    });
   }
 }

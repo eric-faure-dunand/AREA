@@ -41,6 +41,19 @@ export interface JsonRequest {
   body?: URLSearchParams;
 }
 
+/** Ce que le flux remet au fournisseur pour finir la connexion. */
+export interface ConnectionContext {
+  /** Portées demandées, dans l'ordre de C2. */
+  requestedScopes: readonly string[];
+  clientId: string;
+  clientSecret: string;
+  /**
+   * Requête JSON avec délai maximal et sans redirection ; une réponse en
+   * erreur ou qui n'est pas un objet est refusée.
+   */
+  fetchJson: (url: string, request?: JsonRequest) => Promise<JsonObject>;
+}
+
 /**
  * Configuration OAuth2 d'un service. Les identifiants du client viennent de
  * l'environnement : `<SERVICE>_OAUTH_CLIENT_ID` et `<SERVICE>_OAUTH_CLIENT_SECRET`.
@@ -55,11 +68,14 @@ export interface OAuthProvider {
   authorizationParams?: Readonly<Record<string, string>>;
   /** Séparateur des portées dans `scope` ; une espace par défaut (RFC 6749). */
   scopeSeparator?: string;
-  /** Lit la réponse du point de jeton ; `standardConnection` par défaut. */
+  /**
+   * Lit la réponse du point de jeton et fait les appels qui suivent (compte
+   * affiché, jeton longue durée) ; `standardConnection` par défaut.
+   */
   toConnection?: (
     response: JsonObject,
-    requestedScopes: readonly string[],
-  ) => ObtainedConnection;
+    context: ConnectionContext,
+  ) => Promise<ObtainedConnection>;
 }
 
 /** Jeton d'injection de la liste des fournisseurs configurés. */

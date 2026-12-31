@@ -7,6 +7,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { workflows } from "../../db/schema";
 import { INTERNAL_ERROR } from "../common/errors/internalError";
+import { ConnectorRegistry } from "../connectors/connectors.module";
 import { DatabaseService } from "../database/database.service";
 import { SaveWorkflowDto } from "./dto/saveWorkflow.dto";
 import { ValidationResultDto } from "./dto/validationResult.dto";
@@ -38,24 +39,19 @@ function toWorkflowDto(row: WorkflowRow): WorkflowDto {
   return { ...row, state: row.enabled ? "active" : "inactive" };
 }
 
-/** Refuse, avant toute écriture, une définition qui enfreint une règle de contenu. */
-function assertValidDefinition(definition: WorkflowDefinition): void {
-  const details = validateWorkflowDefinition(definition);
-  if (details.length > 0) {
-    throw new UnprocessableEntityException({ ...WORKFLOW_INVALID, details });
-  }
-}
-
 @Injectable()
 export class WorkflowsService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly connectors: ConnectorRegistry,
+  ) {}
 
   /**
    * Enregistre une définition valide en un seul document ; le workflow est créé
    * désactivé. La réponse vient de la ligne écrite, donc de ce qui a été stocké.
    */
   async create(userId: string, input: SaveWorkflowDto): Promise<WorkflowDto> {
-    assertValidDefinition(input.definition);
+    this.assertValidDefinition(input.definition);
     let rows: WorkflowRow[];
     try {
       rows = await this.databaseService.db
@@ -75,7 +71,7 @@ export class WorkflowsService {
 
   /** Validation à blanc : les règles de l'enregistrement, sans rien écrire. */
   validate(definition: WorkflowDefinition): ValidationResultDto {
-    assertValidDefinition(definition);
+    this.assertValidDefinition(definition);
     return { valid: true };
   }
 
@@ -95,5 +91,13 @@ export class WorkflowsService {
       throw new NotFoundException(WORKFLOW_NOT_FOUND);
     }
     return toWorkflowDto(row);
+  }
+
+  /** Refuse, avant toute écriture, une définition qui enfreint une règle de contenu. */
+  private assertValidDefinition(definition: WorkflowDefinition): void {
+    const details = validateWorkflowDefinition(definition, this.connectors);
+    if (details.length > 0) {
+      throw new UnprocessableEntityException({ ...WORKFLOW_INVALID, details });
+    }
   }
 }

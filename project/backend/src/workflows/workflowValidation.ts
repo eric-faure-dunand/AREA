@@ -6,15 +6,28 @@
 // ou incomplète, des branches qui fusionnent et les cycles : ces cas ne
 // peuvent pas s'écrire (WEB_API_NEEDS.md §6.3). Restent les règles qui
 // dépendent du contenu. Ce module ne dépend d'aucun framework : il se teste
-// seul, et chaque nouvelle règle s'ajoute à WORKFLOW_CHECKS.
+// seul, avec un catalogue simulé, et chaque nouvelle règle s'ajoute à
+// WORKFLOW_CHECKS.
 import {
   ConditionNode,
   ReactionNode,
+  TriggerNode,
   WorkflowDefinition,
 } from "./workflowDefinition";
 
 /** Code de la règle enfreinte, renvoyé tel quel dans `details[].rule`. */
-export type WorkflowRule = "NO_REACTION" | "DUPLICATE_NODE_ID";
+export type WorkflowRule =
+  | "NO_REACTION"
+  | "DUPLICATE_NODE_ID"
+  | "UNKNOWN_COMPONENT"
+  | "WRONG_COMPONENT_KIND";
+
+/** Ce que la validation lit du registre des connecteurs (CX-1). */
+export interface ComponentCatalog {
+  findComponent(
+    componentId: string,
+  ): { kind: "action" | "reaction" } | undefined;
+}
 
 /** Un problème de la définition ; `nodeId` est absent s'il concerne tout le workflow. */
 export interface WorkflowViolation {
@@ -22,7 +35,10 @@ export interface WorkflowViolation {
   rule: WorkflowRule;
 }
 
-type WorkflowCheck = (definition: WorkflowDefinition) => WorkflowViolation[];
+type WorkflowCheck = (
+  definition: WorkflowDefinition,
+  catalog: ComponentCatalog,
+) => WorkflowViolation[];
 
 /** Nœuds qui suivent le trigger, dans l'ordre de la définition. */
 function nodesAfterTrigger(
@@ -65,9 +81,36 @@ function checkUniqueNodeIds(
   }));
 }
 
+/**
+ * Le trigger utilise une Action déclarée, chaque réaction une REAction
+ * déclarée : un composant absent du registre ne pourrait pas s'exécuter.
+ */
+function checkComponents(
+  definition: WorkflowDefinition,
+  catalog: ComponentCatalog,
+): WorkflowViolation[] {
+  const reactions = nodesAfterTrigger(definition).filter(
+    (node) => node.type === "reaction",
+  );
+  const expected: [TriggerNode | ReactionNode, "action" | "reaction"][] = [
+    [definition.trigger, "action"],
+    ...reactions.map((node): [ReactionNode, "reaction"] => [node, "reaction"]),
+  ];
+  return expected.flatMap(([node, kind]): WorkflowViolation[] => {
+    const component = catalog.findComponent(node.component);
+    if (component === undefined) {
+      return [{ nodeId: node.id, rule: "UNKNOWN_COMPONENT" }];
+    }
+    return component.kind === kind
+      ? []
+      : [{ nodeId: node.id, rule: "WRONG_COMPONENT_KIND" }];
+  });
+}
+
 const WORKFLOW_CHECKS: readonly WorkflowCheck[] = [
   checkHasReaction,
   checkUniqueNodeIds,
+  checkComponents,
 ];
 
 /**
@@ -76,6 +119,7 @@ const WORKFLOW_CHECKS: readonly WorkflowCheck[] = [
  */
 export function validateWorkflowDefinition(
   definition: WorkflowDefinition,
+  catalog: ComponentCatalog,
 ): WorkflowViolation[] {
-  return WORKFLOW_CHECKS.flatMap((check) => check(definition));
+  return WORKFLOW_CHECKS.flatMap((check) => check(definition, catalog));
 }

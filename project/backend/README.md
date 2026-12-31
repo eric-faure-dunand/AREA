@@ -288,13 +288,73 @@ le travail restant.
 
 - **C7** — Aligner les identifiants sur le registre CX-1 et le catalogue
   `/about.json` de CX-2. Raccorder `POST /api/services/{serviceId}/connect`
-  au flux OAuth2 C5 et au ticket C6. La déconnexion reste à coordonner
+  à `ServiceOAuthService.start` (C5 et C6, section suivante). La déconnexion reste à coordonner
   avec C16. Le [contrat client](../../doc/Frontend/WEB_API_NEEDS.md#5-services-de-lutilisateur)
   la prévoit au Final et l'OpenAPI serveur ne décrit pas encore ce `DELETE`.
 - **C10** — Vérifier l'exécution d'un workflow avec chacun des deux
   services sans connexion préalable, une fois les connecteurs et le
   moteur disponibles. La disponibilité opérationnelle des connecteurs
   reste à vérifier lors de ces essais.
+
+### Connexion d'un service par OAuth2 (C5, C6, #122)
+
+Le module [serviceOAuth](src/serviceOAuth) relie un compte AREA à un
+service OAuth2 (code d'autorisation, RFC 6749, avec PKCE S256 si le
+fournisseur l'accepte). Il ne chiffre rien lui-même : il appelle
+`ServiceConnectionsService.replace()` (C8).
+
+1. **Démarrage (C6).** `ServiceOAuthService.start()` reçoit le compte, le
+   service, le client (`web` ou `mobile`) et `returnTo`. La route `connect`
+   de C7 l'appellera. Il crée un `state` aléatoire de 32 octets, le ticket à
+   usage unique, et renvoie `{ authorizationUrl }`.
+2. **Retour (C5).** `GET /api/services/{serviceId}/callback` est public : le
+   `state` désigne la demande et son compte. La demande est supprimée à la
+   lecture, puis le code est échangé contre les jetons, qui sont enregistrés
+   en `connected`. La réponse est une redirection `302` avec
+   `Cache-Control: no-store` et `Referrer-Policy: no-referrer`.
+
+| Cas                                                                  | Réponse                                                                                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service absent de C2                                                 | `404 UNKNOWN_SERVICE` au démarrage                                                                                                            |
+| Service sans connexion (`nasa`, `weather`)                           | `409 CONNECTION_NOT_REQUIRED` au démarrage                                                                                                    |
+| Fournisseur non déclaré, identifiants ou `SERVER_PUBLIC_URL` absents | `503 SERVICE_UNAVAILABLE` au démarrage                                                                                                        |
+| `returnTo` hors de l'application (`//…`, `https://…`)                | `400 VALIDATION_ERROR` au démarrage                                                                                                           |
+| Connexion réussie                                                    | web : `WEB_ORIGIN` + `returnTo` (`/services` par défaut) avec `connected=<service>` ; mobile : `area://services/callback?connected=<service>` |
+| Refus de l'utilisateur (`error=access_denied`)                       | même destination avec `error=ACCESS_DENIED&service=<service>`                                                                                 |
+| Ticket expiré ou d'un autre service, autre erreur, échange refusé    | même destination avec `error=CONNECTION_FAILED&service=<service>`                                                                             |
+| Ticket absent, inconnu ou déjà utilisé                               | `WEB_ORIGIN/services?error=CONNECTION_FAILED&service=<service>` : le client n'est pas connu                                                   |
+
+La migration [0006](db/migrations/0006_service_authorization_requests.sql)
+crée `service_authorization_requests`. Une ligne vit dix minutes (horloge
+PostgreSQL) et ne garde que l'empreinte SHA-256 du `state`
+(`ck_service_authorization_requests_state_hash`). Elle garde aussi le client
+(`web` ou `mobile`), le chemin de retour web et le vérificateur PKCE chiffré
+comme un credential (champ `codeVerifier`). Chaque démarrage purge les demandes
+expirées et la suppression du compte supprime ses demandes.
+
+| Variable                                                     | Rôle                                                                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_PUBLIC_URL`                                          | Origine publique du serveur, sans chemin ; `redirect_uri` vaut `<SERVER_PUBLIC_URL>/api/services/<service>/callback` |
+| `<SERVICE>_OAUTH_CLIENT_ID`, `<SERVICE>_OAUTH_CLIENT_SECRET` | Identifiants du client OAuth2, par exemple `DISCORD_OAUTH_CLIENT_ID`                                                 |
+| `WEB_ORIGIN`                                                 | Destination du retour web ; requise pour démarrer une connexion web                                                  |
+
+Les portées demandées sont celles de C2 pour les composants que le registre
+CX-1 déclare pour ce service : `webhook.incoming` pour Discord au MVP.
+Ajouter un fournisseur, c'est écrire sa déclaration `OAuthProvider`
+([oauthProvider.ts](src/serviceOAuth/oauthProvider.ts) : adresses, PKCE,
+paramètres propres, lecture de la réponse si elle n'est pas standard) et
+l'ajouter à [`DECLARED_OAUTH_PROVIDERS`](src/serviceOAuth/declaredProviders.ts),
+sans modifier le flux. La liste est vide au MVP : Discord y entre avec C9,
+qui lit l'adresse du webhook dans la réponse. La conformité aux standards est
+détaillée dans
+[C8.md, preuve 3](../../doc/RNCP/C8.md#preuve-3--connexion-dun-service-par-oauth-20).
+
+Les tests unitaires sont dans [test/serviceOAuth](test/serviceOAuth).
+`serviceOAuth.integration.ts`, lancé par `sh test/db/testPostgres.sh`, joue le
+flux sur PostgreSQL 16 avec un fournisseur simulé en HTTP local. Ce fournisseur
+n'accepte le code qu'avec le bon secret et le bon vérificateur. Le test couvre
+le succès, la réutilisation, l'expiration, le refus de l'utilisateur, le code
+refusé, la purge et la cascade.
 
 ### Enregistrement, validation et relecture des workflows (#119, #120)
 
@@ -620,7 +680,9 @@ src/
 ├── app.module.ts        Module racine
 ├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
+├── common/config/       Lecture des origines publiques (WEB_ORIGIN, SERVER_PUBLIC_URL)
 ├── serviceConnections/ Écriture atomique des connexions déléguées
+├── serviceOAuth/        Flux OAuth2 de connexion d'un service et ticket à usage unique (C5, C6)
 ├── connectors/
 │   ├── connectorContract.ts  Contrat commun : déclarations, détection, exécution
 │   ├── connectorRegistry.ts  Registre construit au démarrage, contrôlé avec C2
@@ -637,6 +699,7 @@ test/
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
 ├── serviceConnections/ Tests du remplacement des connexions
+├── serviceOAuth/        Tests du flux OAuth2, fournisseur simulé sur PostgreSQL
 ├── connectors/          Tests du registre et des services déclarés, services d'exemple
 ├── workflows/           Tests du modèle, des DTO, de la validation, des routes et de la persistance, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur

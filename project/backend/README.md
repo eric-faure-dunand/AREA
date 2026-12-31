@@ -330,19 +330,55 @@ création comme à la validation à blanc. Une règle enfreinte donne
 `422 WORKFLOW_INVALID` avant toute écriture, avec tous les problèmes dans
 `details` :
 
-| `rule`              | Cas                                                      |
-| ------------------- | -------------------------------------------------------- |
-| `NO_REACTION`       | Aucune réaction dans tout le workflow (sans `nodeId`)    |
-| `DUPLICATE_NODE_ID` | Identifiant porté par deux nœuds, signalé une seule fois |
+| `rule`                 | Cas                                                       |
+| ---------------------- | --------------------------------------------------------- |
+| `NO_REACTION`          | Aucune réaction dans tout le workflow (sans `nodeId`)     |
+| `DUPLICATE_NODE_ID`    | Identifiant porté par deux nœuds, signalé une seule fois  |
+| `UNKNOWN_COMPONENT`    | `component` absent du registre des connecteurs            |
+| `WRONG_COMPONENT_KIND` | REAction utilisée comme trigger, ou Action comme réaction |
 
 Une branche vide reste valide. Les formes que le modèle ne permet pas
 d'écrire (second trigger, seconde condition, condition imbriquée, branches
 qui fusionnent) sont refusées avant, en `400`. Ce module ne dépend pas de
-NestJS : une nouvelle règle (composants avec CX-1, références avec ME4)
-s'ajoute à `WORKFLOW_CHECKS`. Le choix est justifié dans
+NestJS : il lit les composants par l'interface `ComponentCatalog`, que le
+registre des connecteurs satisfait, et une nouvelle règle (références avec
+ME4) s'ajoute à `WORKFLOW_CHECKS`. Le choix est justifié dans
 [C8.md, preuve 2](../../doc/RNCP/C8.md#preuve-2--validation-dun-workflow-à-lenregistrement).
 
 La liste, la modification, l'activation et la suppression restent à livrer.
+
+### Registre des connecteurs (CX-1, #123)
+
+Chaque service déclare ses Actions et ses REActions dans le contrat de
+[connectorContract.ts](src/connectors/connectorContract.ts) : identifiant,
+libellés `{ fr, en }`, paramètres (type, `required`, `acceptsReferences`,
+contraintes) et clés publiées (`string`, `number` ou `boolean`, selon DF1).
+Le `ConnectorsModule` construit au démarrage un `ConnectorRegistry` avec les
+services de [declaredServices.ts](src/connectors/declaredServices.ts) :
+
+| Service   | Composant              | Genre    | Paramètres                                     | Clés publiées                                       |
+| --------- | ---------------------- | -------- | ---------------------------------------------- | --------------------------------------------------- |
+| `nasa`    | `nasa_apod_published`  | Action   | —                                              | `title`, `media_type`, `url`, `explanation`, `date` |
+| `discord` | `discord_send_message` | REAction | `text` (requis, 2 000 caractères), `image_url` | —                                                   |
+
+- Le registre prend `connection` (`oauth2` ou `none`) dans les
+  [métadonnées C2](src/serviceAuthorization/serviceAuthorization.ts), sans
+  la recopier.
+- Il refuse, et le serveur ne démarre pas, un service ou un composant
+  déclaré deux fois, ainsi qu'un composant OAuth2 sans portées dans C2.
+  L'identifiant d'un service absent de C2 ne compile pas.
+- `findComponent(id)` sert la validation (`UNKNOWN_COMPONENT`,
+  `WRONG_COMPONENT_KIND`) ; `services()` servira `/about.json` (CX-2).
+- Les interfaces `ActionDetector` (`detect`, polling avec curseur) et
+  `ReactionExecutor` (`execute`) sont à implémenter avec la détection NASA
+  ([#124](https://github.com/eric-faure-dunand/AREA/issues/124)) et l'envoi
+  Discord ([#125](https://github.com/eric-faure-dunand/AREA/issues/125)).
+  `message_url` pour Discord attend la confirmation de DF2.
+
+Ajouter un service, c'est écrire sa déclaration et l'ajouter à
+`DECLARED_SERVICES`, sans modifier la validation ni le moteur (ARCH-6).
+Le choix est justifié dans
+[C13.md, preuve 6](../../doc/RNCP/C13.md#preuve-6--contrat-des-connecteurs).
 
 ## Boîte mail de développement
 
@@ -585,6 +621,11 @@ src/
 ├── database/            Fournisseur Drizzle et cycle de vie du pool PostgreSQL
 ├── health/              Module « santé » : GET /health
 ├── serviceConnections/ Écriture atomique des connexions déléguées
+├── connectors/
+│   ├── connectorContract.ts  Contrat commun : déclarations, détection, exécution
+│   ├── connectorRegistry.ts  Registre construit au démarrage, contrôlé avec C2
+│   ├── declaredServices.ts   Services enregistrés (NASA, Discord)
+│   └── nasa/, discord/       Déclaration de chaque service
 └── workflows/
     ├── workflowDefinition.ts   Modèle d'une définition de workflow
     ├── workflowValidation.ts   Règles de contenu, sans framework (422 WORKFLOW_INVALID)
@@ -596,6 +637,7 @@ test/
 ├── health/              Tests unitaires du service, tests fonctionnels de GET /health
 ├── database/            Tests du fournisseur PostgreSQL
 ├── serviceConnections/ Tests du remplacement des connexions
+├── connectors/          Tests du registre et des services déclarés, services d'exemple
 ├── workflows/           Tests du modèle, des DTO, de la validation, des routes et de la persistance, formes interdites à la compilation, mesures
 └── testContainer.sh     Test fonctionnel du conteneur
 ```

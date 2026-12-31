@@ -13,8 +13,10 @@ import type { App } from "supertest/types";
 import { users, workflows } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
 import { SessionAuthenticationService } from "../../src/auth/session/sessionAuthentication.service";
+import { ConnectorRegistry } from "../../src/connectors/connectors.module";
 import { DatabaseService } from "../../src/database/database.service";
 import { WorkflowDefinition } from "../../src/workflows/workflowDefinition";
+import { exampleRegistry } from "../connectors/exampleServices";
 import { createTestDatabase } from "../db/testDatabase";
 import {
   areaWorkflow,
@@ -60,6 +62,9 @@ describe("Enregistrement et relecture des workflows sur PostgreSQL", () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService)
       .useValue(new ConfigService({ DATABASE_URL: databaseUrl }))
+      // Le Final et l'AREA d'exemple utilisent GitHub et Google, pas encore livrés.
+      .overrideProvider(ConnectorRegistry)
+      .useValue(exampleRegistry())
       .overrideProvider(SessionAuthenticationService)
       .useValue({
         authenticate: () =>
@@ -187,6 +192,30 @@ describe("Enregistrement et relecture des workflows sur PostgreSQL", () => {
         message: "Invalid workflow",
         details: [{ nodeId: "node_1", rule: "DUPLICATE_NODE_ID" }],
       });
+    assert.equal(await workflowCount(), before);
+  });
+
+  it("refuse en 422 un composant inconnu ou du mauvais genre", async () => {
+    const before = await workflowCount();
+    const unknown = areaWorkflow();
+    unknown.trigger.component = "github_star_added";
+    const wrongKind = areaWorkflow();
+    wrongKind.reactions[0].component = "nasa_apod_published";
+    const cases: [WorkflowDefinition, string, string][] = [
+      [unknown, "trigger", "UNKNOWN_COMPONENT"],
+      [wrongKind, "node_1", "WRONG_COMPONENT_KIND"],
+    ];
+    for (const [definition, nodeId, rule] of cases) {
+      await server()
+        .post("/api/workflows")
+        .send({ name: "Workflow", definition })
+        .expect(422)
+        .expect({
+          code: "WORKFLOW_INVALID",
+          message: "Invalid workflow",
+          details: [{ nodeId, rule }],
+        });
+    }
     assert.equal(await workflowCount(), before);
   });
 

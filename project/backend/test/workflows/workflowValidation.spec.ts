@@ -1,15 +1,22 @@
-// Tests unitaires des règles de contenu (ME3), sans NestJS ni PostgreSQL.
+// Tests unitaires des règles de contenu (ME3), sans NestJS ni PostgreSQL. Le
+// catalogue est un registre des services livrés et des services d'exemple.
 // Les formes que le modèle interdit (second trigger, seconde condition,
 // condition imbriquée, branches qui fusionnent) sont refusées avant, par les
 // DTO : voir dto/workflowDefinition.dto.spec.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
+import { DECLARED_SERVICES } from "../../src/connectors/declaredServices";
 import {
   ConditionNode,
   ReactionNode,
   WorkflowDefinition,
 } from "../../src/workflows/workflowDefinition";
-import { validateWorkflowDefinition } from "../../src/workflows/workflowValidation";
+import {
+  validateWorkflowDefinition,
+  WorkflowViolation,
+} from "../../src/workflows/workflowValidation";
+import { exampleRegistry } from "../connectors/exampleServices";
 import {
   areaWorkflow,
   chainWorkflow,
@@ -17,13 +24,17 @@ import {
   mvpWorkflow,
 } from "./workflowExamples";
 
-function reaction(id: string): ReactionNode {
-  return {
-    id,
-    type: "reaction",
-    component: "discord_send_message",
-    params: { text: "Bonjour" },
-  };
+const CATALOG = exampleRegistry();
+
+function validate(definition: WorkflowDefinition): WorkflowViolation[] {
+  return validateWorkflowDefinition(definition, CATALOG);
+}
+
+function reaction(
+  id: string,
+  component = "discord_send_message",
+): ReactionNode {
+  return { id, type: "reaction", component, params: { text: "Bonjour" } };
 }
 
 /** Le workflow du MVP avec une condition modifiée. */
@@ -48,23 +59,20 @@ describe("validateWorkflowDefinition", () => {
       areaWorkflow(),
       chainWorkflow(500),
     ]) {
-      assert.deepEqual(validateWorkflowDefinition(definition), []);
+      assert.deepEqual(validate(definition), []);
     }
   });
 
   it("accepte une seule réaction, sans condition ou dans une branche", () => {
-    assert.deepEqual(validateWorkflowDefinition(chainWorkflow(1)), []);
-    assert.deepEqual(
-      validateWorkflowDefinition(mvpWithCondition({ onFalse: [] })),
-      [],
-    );
+    assert.deepEqual(validate(chainWorkflow(1)), []);
+    assert.deepEqual(validate(mvpWithCondition({ onFalse: [] })), []);
   });
 
   it("accepte une condition aux deux branches vides après une réaction", () => {
     const definition = mvpWithCondition({ onTrue: [], onFalse: [] }, [
       reaction("node_2"),
     ]);
-    assert.deepEqual(validateWorkflowDefinition(definition), []);
+    assert.deepEqual(validate(definition), []);
   });
 
   it("refuse un workflow sans réaction, avec ou sans condition", () => {
@@ -72,9 +80,7 @@ describe("validateWorkflowDefinition", () => {
       chainWorkflow(0),
       mvpWithCondition({ onTrue: [], onFalse: [] }),
     ]) {
-      assert.deepEqual(validateWorkflowDefinition(definition), [
-        { rule: "NO_REACTION" },
-      ]);
+      assert.deepEqual(validate(definition), [{ rule: "NO_REACTION" }]);
     }
   });
 
@@ -99,7 +105,7 @@ describe("validateWorkflowDefinition", () => {
       ],
     ];
     for (const [nodeId, definition] of cases) {
-      assert.deepEqual(validateWorkflowDefinition(definition), [
+      assert.deepEqual(validate(definition), [
         { nodeId, rule: "DUPLICATE_NODE_ID" },
       ]);
     }
@@ -113,9 +119,49 @@ describe("validateWorkflowDefinition", () => {
       },
       [reaction("node_2")],
     );
-    assert.deepEqual(validateWorkflowDefinition(definition), [
+    assert.deepEqual(validate(definition), [
       { nodeId: "node_2", rule: "DUPLICATE_NODE_ID" },
       { nodeId: "node_5", rule: "DUPLICATE_NODE_ID" },
+    ]);
+  });
+
+  it("refuse un composant inconnu, au trigger comme dans une réaction", () => {
+    const definition = mvpWithCondition({
+      onFalse: [reaction("node_3", "discord_send_file")],
+    });
+    definition.trigger.component = "nasa_mars_photo";
+    assert.deepEqual(validate(definition), [
+      { nodeId: "trigger", rule: "UNKNOWN_COMPONENT" },
+      { nodeId: "node_3", rule: "UNKNOWN_COMPONENT" },
+    ]);
+  });
+
+  it("refuse une REAction en trigger et une Action en réaction", () => {
+    const definition = mvpWithCondition({}, [
+      reaction("node_4", "github_issue_opened"),
+    ]);
+    definition.trigger.component = "discord_send_message";
+    assert.deepEqual(validate(definition), [
+      { nodeId: "trigger", rule: "WRONG_COMPONENT_KIND" },
+      { nodeId: "node_4", rule: "WRONG_COMPONENT_KIND" },
+    ]);
+  });
+
+  it("renvoie les problèmes de toutes les règles à la fois", () => {
+    const definition = mvpWithCondition({
+      onFalse: [reaction("node_2", "inconnu")],
+    });
+    assert.deepEqual(validate(definition), [
+      { nodeId: "node_2", rule: "DUPLICATE_NODE_ID" },
+      { nodeId: "node_2", rule: "UNKNOWN_COMPONENT" },
+    ]);
+  });
+
+  it("avec les seuls services livrés, accepte le MVP et refuse GitHub", () => {
+    const delivered = new ConnectorRegistry(DECLARED_SERVICES);
+    assert.deepEqual(validateWorkflowDefinition(mvpWorkflow(), delivered), []);
+    assert.deepEqual(validateWorkflowDefinition(areaWorkflow(), delivered), [
+      { nodeId: "trigger", rule: "UNKNOWN_COMPONENT" },
     ]);
   });
 });

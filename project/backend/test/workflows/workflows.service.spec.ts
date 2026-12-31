@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import { HttpException } from "@nestjs/common";
 import { workflows } from "../../db/schema";
+import { ConnectorRegistry } from "../../src/connectors/connectorRegistry";
+import { DECLARED_SERVICES } from "../../src/connectors/declaredServices";
 import { DatabaseService } from "../../src/database/database.service";
 import { SaveWorkflowDto } from "../../src/workflows/dto/saveWorkflow.dto";
 import { WorkflowsService } from "../../src/workflows/workflows.service";
@@ -38,7 +40,10 @@ function serviceWith(result: () => Promise<unknown[]>) {
   }));
   const database = { db: { insert, select } } as unknown as DatabaseService;
   return {
-    service: new WorkflowsService(database),
+    service: new WorkflowsService(
+      database,
+      new ConnectorRegistry(DECLARED_SERVICES),
+    ),
     insert,
     values,
     select,

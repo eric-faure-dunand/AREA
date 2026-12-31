@@ -5,13 +5,14 @@ import { CredentialEncryptionModule } from "../credentialEncryption/credentialEn
 import { DatabaseModule } from "../database/database.module";
 import { ServiceConnectionsModule } from "../serviceConnections/serviceConnections.module";
 import { AuthorizationRequestsService } from "./authorizationRequests.service";
-import { DECLARED_OAUTH_PROVIDERS } from "./declaredProviders";
 import { OAuthClientsService } from "./oauthClients.service";
-import { OAUTH_PROVIDERS } from "./oauthProvider";
 import { ServiceOAuthController } from "./serviceOAuth.controller";
 import { ServiceOAuthService } from "./serviceOAuth.service";
 
-/** Connexion des services par OAuth2 ; `ServiceOAuthService.start` sert à C7. */
+/**
+ * Connexion des services par OAuth2 ; les fournisseurs viennent des
+ * connecteurs. `ServiceOAuthService.start` sert à C7.
+ */
 @Module({
   imports: [
     ConfigModule,
@@ -25,7 +26,6 @@ import { ServiceOAuthService } from "./serviceOAuth.service";
     AuthorizationRequestsService,
     OAuthClientsService,
     ServiceOAuthService,
-    { provide: OAUTH_PROVIDERS, useValue: DECLARED_OAUTH_PROVIDERS },
   ],
   exports: [ServiceOAuthService],
 })

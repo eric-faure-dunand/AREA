@@ -53,6 +53,8 @@ export interface OAuthProvider {
   usesPkce: boolean;
   /** Paramètres propres au fournisseur, ajoutés à l'adresse d'autorisation. */
   authorizationParams?: Readonly<Record<string, string>>;
+  /** Séparateur des portées dans `scope` ; une espace par défaut (RFC 6749). */
+  scopeSeparator?: string;
   /** Lit la réponse du point de jeton ; `standardConnection` par défaut. */
   toConnection?: (
     response: JsonObject,

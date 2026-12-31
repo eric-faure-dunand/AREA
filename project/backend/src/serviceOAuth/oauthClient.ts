@@ -70,7 +70,8 @@ export class OAuthClient {
     params.set("redirect_uri", this.settings.redirectUri);
     params.set("state", state);
     if (this.settings.scopes.length > 0) {
-      params.set("scope", this.settings.scopes.join(" "));
+      const separator = this.provider.scopeSeparator ?? " ";
+      params.set("scope", this.settings.scopes.join(separator));
     }
     if (verifier !== null) {
       const challenge = createHash("sha256").update(verifier).digest();

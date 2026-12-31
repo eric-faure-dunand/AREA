@@ -19,7 +19,6 @@ import {
   users,
 } from "../../db/schema";
 import { AppModule } from "../../src/app.module";
-import { ConnectorRegistry } from "../../src/connectors/connectors.module";
 import { DatabaseService } from "../../src/database/database.service";
 import { ServiceConnectionsService } from "../../src/serviceConnections/serviceConnections.service";
 import {
@@ -27,7 +26,6 @@ import {
   OAuthProvider,
 } from "../../src/serviceOAuth/oauthProvider";
 import { ServiceOAuthService } from "../../src/serviceOAuth/serviceOAuth.service";
-import { exampleRegistry } from "../connectors/exampleServices";
 import { createTestDatabase } from "../db/testDatabase";
 
 const WEB = "http://web.example.test";
@@ -141,9 +139,6 @@ describe("Connexion OAuth2 d'un service sur PostgreSQL", () => {
           TOKEN_ENCRYPTION_ACTIVE_KEY: "k1",
         }),
       )
-      // Google n'est pas encore livré : le registre d'exemple le déclare.
-      .overrideProvider(ConnectorRegistry)
-      .useValue(exampleRegistry())
       .overrideProvider(OAUTH_PROVIDERS)
       .useValue([provider.declaration()])
       .compile();
